@@ -1,35 +1,24 @@
 "Plot a PNG using matplotlib in a web request, using Flask."
 
-# Install dependencies, preferably in a virtualenv:
-#
-# pip install flask matplotlib
-#
-# Run the development server:
-#
-# python app.py
-#
-# Go to http://localhost:5000/plot.png and see a plot of random data.
-
 import os
 import secrets
 from io import BytesIO
-import numpy
-import lentoODE
-import inrunODE
-import land
-import inter
 
-from flask import Flask, make_response, render_template_string, url_for, request, session
-from wtforms import Form, SelectMultipleField, DecimalField, FloatField
-from wtforms.validators import NumberRange
+import numpy
 import matplotlib
 matplotlib.use("agg")
 from matplotlib.backends.backend_agg import FigureCanvasAgg as FigureCanvas
 from matplotlib.figure import Figure
 
-############################################################
-## Data of the computation via WTForm ##
-############################################################
+import lentoODE
+import inrunODE
+import land
+import inter
+
+from flask import Flask, make_response, render_template, url_for, request, session
+from wtforms import Form, FloatField
+from wtforms.validators import NumberRange
+
 
 class Data(Form):
     friction   = FloatField('Friction coeff (0.02–0.06)',  default=0.05,
@@ -61,183 +50,104 @@ class Data(Form):
     landdrop   = FloatField('Drop from takeoff (m)',       default=1,
                             validators=[NumberRange(min=0.0,  max=50.0,  message='landdrop must be 0–50 m')])
 
-###########################################################
-## Templates for the html as filled and so ##
-###########################################################
-
-template_form = """<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kicker Computatio</title>
-  <link rel=stylesheet type=text/css href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
-<div class=page>
-  <h1>Kicker Computatio</h1>
-  <p>Physics simulation for ski/snowboard kickers. The green band shows ±10% uncertainty in friction and air drag.
-  Air resistance is quadratic in speed; default coefficient matches
-  <a href="http://biomekanikk.nih.no/xchandbook/ski4.html">wind-tunnel tests for cross-country skiers</a>.
-  More info at <a href="http://users.jyu.fi/~tujuojal/harrasteosio.html">my website</a>.</p>
-  <div class=img>
-    <img src="{{ url_for('plot') }}" width="100%" alt="Default simulation plot">
-  </div>
-
-  <h2>Set the parameters</h2>
-  <form method="POST" action="/">
-    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-
-    <fieldset>
-      <legend>Inrun</legend>
-      <div class=field>{{ form.friction.label }} {{ form.friction() }}
-        {% for e in form.friction.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.airdrag.label }} {{ form.airdrag() }}
-        {% for e in form.airdrag.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.radius.label }} {{ form.radius() }}
-        {% for e in form.radius.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.radius2.label }} {{ form.radius2() }}
-        {% for e in form.radius2.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.angle.label }} {{ form.angle() }}
-        {% for e in form.angle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.flat.label }} {{ form.flat() }}
-        {% for e in form.flat.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.height.label }} {{ form.height() }}
-        {% for e in form.height.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Takeoff</legend>
-      <div class=field>{{ form.takeangle.label }} {{ form.takeangle() }}
-        {% for e in form.takeangle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.takeheight.label }} {{ form.takeheight() }}
-        {% for e in form.takeheight.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.desitime.label }} {{ form.desitime() }}
-        {% for e in form.desitime.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Landing</legend>
-      <div class=field>{{ form.landlength.label }} {{ form.landlength() }}
-        {% for e in form.landlength.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.landangle.label }} {{ form.landangle() }}
-        {% for e in form.landangle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.landheight.label }} {{ form.landheight() }}
-        {% for e in form.landheight.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.landdrop.label }} {{ form.landdrop() }}
-        {% for e in form.landdrop.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-    </fieldset>
-
-    <button type="submit" class="btn">Compute</button>
-  </form>
-</div>
-</body>
-</html>
-"""
-
-#########################################################
-## and the other template... ##
-#########################################################
-
-completed_template = """<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kicker Computatio — Results</title>
-  <link rel=stylesheet type=text/css href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
-<div class=page>
-  <h1>Kicker Computatio</h1>
-  <div class=img>
-    <img src="{{ url_for('replot') }}" width="100%" alt="Simulation result plot">
-  </div>
-
-  <h2>Adjust parameters</h2>
-  <form method="POST" action="/">
-    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-
-    <fieldset>
-      <legend>Inrun</legend>
-      <div class=field>{{ form.friction.label }} {{ form.friction() }}
-        {% for e in form.friction.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.airdrag.label }} {{ form.airdrag() }}
-        {% for e in form.airdrag.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.radius.label }} {{ form.radius() }}
-        {% for e in form.radius.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.radius2.label }} {{ form.radius2() }}
-        {% for e in form.radius2.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.angle.label }} {{ form.angle() }}
-        {% for e in form.angle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.flat.label }} {{ form.flat() }}
-        {% for e in form.flat.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.height.label }} {{ form.height() }}
-        {% for e in form.height.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Takeoff</legend>
-      <div class=field>{{ form.takeangle.label }} {{ form.takeangle() }}
-        {% for e in form.takeangle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.takeheight.label }} {{ form.takeheight() }}
-        {% for e in form.takeheight.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.desitime.label }} {{ form.desitime() }}
-        {% for e in form.desitime.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Landing</legend>
-      <div class=field>{{ form.landlength.label }} {{ form.landlength() }}
-        {% for e in form.landlength.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.landangle.label }} {{ form.landangle() }}
-        {% for e in form.landangle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.landheight.label }} {{ form.landheight() }}
-        {% for e in form.landheight.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.landdrop.label }} {{ form.landdrop() }}
-        {% for e in form.landdrop.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-    </fieldset>
-
-    <button type="submit" class="btn">Recompute</button>
-  </form>
-</div>
-</body>
-</html>
-"""
-
-
-###########################################################################
-## now the application itself ############
-###########################################
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'jumpcomput-change-this-secret-in-production')
 
-# Scaling factors for uncertainty band (±10% on friction and airdrag)
-lista = [0.9, 1.1]
+_UNCERTAINTY_SCALES = [0.9, 1.1]
+
 
 def _clamp(value, lo, hi, default):
-    """Return value clamped to [lo, hi], or default if value is not a number."""
     try:
         return max(lo, min(hi, float(value)))
     except (TypeError, ValueError):
         return default
 
-@app.route("/", methods=['GET','POST'])
+
+def _build_figure(friction, airdrag, radius, radius2, angle_deg, takeangle_deg, flat,
+                  height, takeheight, landlength, landangle_deg, landheight, landdrop):
+    """Run the kicker simulation and return a matplotlib Figure."""
+    angle_rad    = angle_deg    * numpy.pi / 180.
+    takeangle_rad = takeangle_deg * numpy.pi / 180.
+
+    def make_inrun(scale=1.0):
+        ir = inrunODE.Inrun()
+        ir.C = friction * scale
+        ir.D = airdrag * scale
+        ir.ylengthstr  = height
+        ir.runangle    = angle_rad
+        ir.radius      = radius
+        ir.radius2     = radius2
+        ir.flat        = flat
+        ir.takeoffAngle  = takeangle_rad
+        ir.takeoffHeight = takeheight
+        ir.ratkaise()
+        kode = ir.takeoff2()
+        return ir, kode
+
+    def make_flight(ir, kode, scale=1.0):
+        lent = lentoODE.Lento(ir.sx[kode], ir.sy[kode], ir.vx[kode], ir.vy[kode])
+        lent.D = airdrag * scale
+        lent.ratkaise()
+        return lent
+
+    def make_landing(ir, kode):
+        return land.Land(takeheight=landdrop, length=landlength, landangle=landangle_deg,
+                         landheight=landheight, takesx=ir.sx[kode], takesy=ir.sy[kode])
+
+    fig = Figure(figsize=(10, 6))
+    axis = fig.add_subplot(1, 1, 1)
+
+    ir, kode = make_inrun()
+    lent = make_flight(ir, kode)
+    alast = make_landing(ir, kode)
+    osuma_idx = inter.osuma(lent, alast)
+
+    axis.plot(lent.sx[:osuma_idx + 1], lent.sy[:osuma_idx + 1],
+              color="red", linewidth=2, label="Flight path")
+    axis.plot(ir.sx[:kode + 1], ir.sy[:kode + 1],
+              color="black", linewidth=2, label="Kicker")
+    axis.plot(alast.xx, alast.yy,
+              color="steelblue", linewidth=1.5, label="Landing zone")
+
+    for band_idx, scale in enumerate(_UNCERTAINTY_SCALES):
+        ir2, kode2 = make_inrun(scale)
+        lent2 = make_flight(ir2, kode2, scale)
+        alast2 = make_landing(ir2, kode2)
+        osuma2_idx = inter.osuma(lent2, alast2)
+        lbl = "±10% uncertainty" if band_idx == 0 else "_nolegend_"
+        axis.plot(lent2.sx[:osuma2_idx + 1], lent2.sy[:osuma2_idx + 1],
+                  color="green", linewidth=1, label=lbl)
+
+    axis.set_xlabel("Horizontal distance (m)")
+    axis.set_ylabel("Height (m)")
+    axis.set_title("Kicker flight path simulation")
+    axis.grid(True, alpha=0.3)
+    axis.legend(loc='upper right')
+    return fig
+
+
+def _fig_to_png(fig):
+    canvas = FigureCanvas(fig)
+    output = BytesIO()
+    canvas.print_png(output)
+    response = make_response(output.getvalue())
+    response.mimetype = 'image/png'
+    return response
+
+
+@app.route("/", methods=['GET', 'POST'])
 def simple():
     form = Data(request.form)
     if request.method == 'POST':
-        # CSRF check
         submitted = request.form.get('_csrf_token', '')
         expected  = session.get('_csrf_token', '')
         if not submitted or not secrets.compare_digest(submitted, expected):
             return 'CSRF validation failed', 403
         if not form.validate():
-            csrf_token = session.get('_csrf_token', '')
-            return render_template_string(template_form, form=form, csrf_token=csrf_token)
-        # Rotate token after each successful POST
+            return render_template('template_form.html', form=form,
+                                   csrf_token=session.get('_csrf_token', ''))
         session['_csrf_token'] = secrets.token_hex(32)
-        # Store submitted form values in session so /replot.png can read them
         session['form_data'] = {
             'friction':   form.friction.data,
             'airdrag':    form.airdrag.data,
@@ -253,193 +163,43 @@ def simple():
             'landheight': form.landheight.data,
             'landdrop':   form.landdrop.data,
         }
-        csrf_token = session['_csrf_token']
-        return render_template_string(completed_template, form=form, csrf_token=csrf_token)
+        return render_template('completed_template.html', form=form,
+                               csrf_token=session['_csrf_token'])
     else:
         session['_csrf_token'] = secrets.token_hex(32)
-        csrf_token = session['_csrf_token']
-        return render_template_string(template_form, form=form, csrf_token=csrf_token)
+        return render_template('template_form.html', form=form,
+                               csrf_token=session['_csrf_token'])
 
-##################################################
-## This is the default computation ##
-##################################################
 
 @app.route('/plot.png')
-def plot(angle=24., ylengthstr=24., radius=25., radius2=20., flat=4,
-         takeoffAngle=20.*2.*numpy.pi/360., takeoffHeight=4.):
-    fig = Figure(figsize=(10, 6))
-    axis = fig.add_subplot(1, 1, 1)
+def plot():
+    fig = _build_figure(
+        friction=0.05, airdrag=0.4, radius=25, radius2=20,
+        angle_deg=24, takeangle_deg=20, flat=5, height=24, takeheight=4,
+        landlength=10, landangle_deg=24, landheight=20, landdrop=1,
+    )
+    return _fig_to_png(fig)
 
-    ir = inrunODE.Inrun()
-    ir.C = 0.05
-    ir.D = 0.4
-    ir.A = ir.D / ir.m
-    ir.ylengthstr = ylengthstr
-    ir.runangle = angle * 2. * numpy.pi / 360.
-    ir.radius = radius
-    ir.radius2 = radius2
-    ir.flat = flat
-    ir.takeoffAngle = takeoffAngle
-    ir.takeoffHeight = takeoffHeight
-    ir.ratkaise()
-    kode = ir.takeoff2()
-
-    sxloppu = ir.sx[kode]
-    syloppu = ir.sy[kode]
-    vxloppu = ir.vx[kode]
-    vyloppu = ir.vy[kode]
-
-    lent = lentoODE.Lento(sxloppu, syloppu, vxloppu, vyloppu)
-    lent.D = 0.4
-    lent.A = lent.D / lent.m
-    alast = land.Land(takeheight=1, length=10, landangle=24, landheight=20,
-                      takesx=sxloppu, takesy=syloppu)
-    osuma_idx = inter.osuma(lent, alast)
-
-    xs = lent.sx
-    ys = lent.sy
-
-    for idx, i in enumerate(lista):
-        ir2 = inrunODE.Inrun()
-        ir2.ylengthstr = ylengthstr
-        ir2.runangle = angle * 2. * numpy.pi / 360.
-        ir2.radius = radius
-        ir2.radius2 = radius2
-        ir2.flat = flat
-        ir2.takeoffAngle = takeoffAngle
-        ir2.takeoffHeight = takeoffHeight
-        ir2.C = 0.05 * i
-        ir2.D = 0.4 * i
-        ir2.A = ir2.D / ir2.m
-        ir2.ratkaise()
-        kode2 = ir2.takeoff2()
-
-        lent2 = lentoODE.Lento(ir2.sx[kode2], ir2.sy[kode2],
-                                ir2.vx[kode2], ir2.vy[kode2])
-        lent2.D = 0.4 * i
-        lent2.A = lent2.D / lent2.m
-        alast2 = land.Land(takeheight=1, length=10, landangle=24, landheight=20,
-                           takesx=ir2.sx[kode2], takesy=ir2.sy[kode2])
-        osuma2_idx = inter.osuma(lent2, alast2)
-
-        xs2 = lent2.sx
-        ys2 = lent2.sy
-        lbl = "±10% uncertainty" if idx == 0 else "_nolegend_"
-        axis.plot(xs2[:osuma2_idx+1], ys2[:osuma2_idx+1], color="green", linewidth=1, label=lbl)
-
-    axis.plot(xs[:osuma_idx+1], ys[:osuma_idx+1], color="red", linewidth=2, label="Flight path")
-    axis.plot(ir.sx[:kode+1], ir.sy[:kode+1], color="black", linewidth=2, label="Kicker")
-    axis.plot(alast.xx, alast.yy, color="steelblue", linewidth=1.5, label="Landing zone")
-    axis.set_xlabel("Horizontal distance (m)")
-    axis.set_ylabel("Height (m)")
-    axis.set_title("Kicker flight path simulation")
-    axis.grid(True, alpha=0.3)
-    axis.legend(loc='upper right')
-    canvas = FigureCanvas(fig)
-    output = BytesIO()
-    canvas.print_png(output)
-    response = make_response(output.getvalue())
-    response.mimetype = 'image/png'
-    return response
-
-####################################################
-## This will be the recomputation with parameters ##
-####################################################
 
 @app.route('/replot.png')
 def replot():
-    # Read form data saved to session by the POST to /.
-    # _clamp guards against tampered session values.
     fd = session.get('form_data', {})
-    friction   = _clamp(fd.get('friction'),   0.0,  0.5,   0.05)
-    airdrag    = _clamp(fd.get('airdrag'),    0.0,  5.0,   0.4)
-    radius     = _clamp(fd.get('radius'),     1.0,  200.0, 25.)
-    radius2    = _clamp(fd.get('radius2'),    1.0,  200.0, 20.)
-    angle      = _clamp(fd.get('angle'),      0.0,  89.0,  24.)
-    takeangle  = _clamp(fd.get('takeangle'),  0.0,  89.0,  20.)
-    flat       = _clamp(fd.get('flat'),       0.0,  100.0, 5.)
-    height     = _clamp(fd.get('height'),     0.0,  200.0, 24.)
-    takeheight = _clamp(fd.get('takeheight'), 0.0,  50.0,  4.)
-    landlength = _clamp(fd.get('landlength'), 0.0,  100.0, 10.)
-    landangle  = _clamp(fd.get('landangle'),  0.1,  89.0,  24.)
-    landheight = _clamp(fd.get('landheight'), 0.0,  200.0, 20.)
-    landdrop   = _clamp(fd.get('landdrop'),   0.0,  50.0,  1.)
-
-    fig = Figure(figsize=(10, 6))
-    axis = fig.add_subplot(1, 1, 1)
-
-    ir = inrunODE.Inrun()
-    ir.C = friction
-    ir.D = airdrag
-    ir.A = ir.D / ir.m
-    ir.ylengthstr = height
-    ir.runangle = angle * 2. * numpy.pi / 360.
-    ir.radius = radius
-    ir.radius2 = radius2
-    ir.flat = flat
-    ir.takeoffAngle = takeangle * 2. * numpy.pi / 360.
-    ir.takeoffHeight = takeheight
-    ir.ratkaise()
-    kode = ir.takeoff2()
-
-    sxloppu = ir.sx[kode]
-    syloppu = ir.sy[kode]
-    vxloppu = ir.vx[kode]
-    vyloppu = ir.vy[kode]
-
-    lent = lentoODE.Lento(sxloppu, syloppu, vxloppu, vyloppu)
-    lent.D = airdrag
-    lent.A = lent.D / lent.m
-    alast = land.Land(takeheight=landdrop, length=landlength, landangle=landangle,
-                      landheight=landheight, takesx=sxloppu, takesy=syloppu)
-    osuma_idx = inter.osuma(lent, alast)
-
-    xs = lent.sx
-    ys = lent.sy
-
-    axis.plot(xs[:osuma_idx+1], ys[:osuma_idx+1], color="red", linewidth=2, label="Flight path")
-    axis.plot(ir.sx[:kode+1], ir.sy[:kode+1], color="black", linewidth=2, label="Kicker")
-    axis.plot(alast.xx, alast.yy, color="steelblue", linewidth=1.5, label="Landing zone")
-
-    for idx, i in enumerate(lista):
-        ir2 = inrunODE.Inrun()
-        ir2.ylengthstr = height
-        ir2.runangle = angle * 2. * numpy.pi / 360.
-        ir2.radius = radius
-        ir2.radius2 = radius2
-        ir2.flat = flat
-        ir2.takeoffAngle = takeangle * 2. * numpy.pi / 360.
-        ir2.takeoffHeight = takeheight
-        ir2.C = friction * i
-        ir2.D = airdrag * i
-        ir2.A = ir2.D / ir2.m
-        ir2.ratkaise()
-        kode2 = ir2.takeoff2()
-
-        lent2 = lentoODE.Lento(ir2.sx[kode2], ir2.sy[kode2],
-                                ir2.vx[kode2], ir2.vy[kode2])
-        lent2.D = airdrag * i
-        lent2.A = lent2.D / lent2.m
-        alast2 = land.Land(takeheight=landdrop, length=landlength, landangle=landangle,
-                           landheight=landheight, takesx=ir2.sx[kode2], takesy=ir2.sy[kode2])
-        osuma2_idx = inter.osuma(lent2, alast2)
-
-        xs2 = lent2.sx
-        ys2 = lent2.sy
-        lbl = "±10% uncertainty" if idx == 0 else "_nolegend_"
-        axis.plot(xs2[:osuma2_idx+1], ys2[:osuma2_idx+1], color="green", linewidth=1, label=lbl)
-
-    axis.set_xlabel("Horizontal distance (m)")
-    axis.set_ylabel("Height (m)")
-    axis.set_title("Kicker flight path simulation")
-    axis.grid(True, alpha=0.3)
-    axis.legend(loc='upper right')
-    canvas = FigureCanvas(fig)
-    output = BytesIO()
-    canvas.print_png(output)
-    response = make_response(output.getvalue())
-    response.mimetype = 'image/png'
-    return response
+    fig = _build_figure(
+        friction    = _clamp(fd.get('friction'),   0.0,  0.5,   0.05),
+        airdrag     = _clamp(fd.get('airdrag'),    0.0,  5.0,   0.4),
+        radius      = _clamp(fd.get('radius'),     1.0,  200.0, 25.),
+        radius2     = _clamp(fd.get('radius2'),    1.0,  200.0, 20.),
+        angle_deg   = _clamp(fd.get('angle'),      0.0,  89.0,  24.),
+        takeangle_deg = _clamp(fd.get('takeangle'),  0.0,  89.0,  20.),
+        flat        = _clamp(fd.get('flat'),       0.0,  100.0, 5.),
+        height      = _clamp(fd.get('height'),     0.0,  200.0, 24.),
+        takeheight  = _clamp(fd.get('takeheight'), 0.0,  50.0,  4.),
+        landlength  = _clamp(fd.get('landlength'), 0.0,  100.0, 10.),
+        landangle_deg = _clamp(fd.get('landangle'),  0.1,  89.0,  24.),
+        landheight  = _clamp(fd.get('landheight'), 0.0,  200.0, 20.),
+        landdrop    = _clamp(fd.get('landdrop'),   0.0,  50.0,  1.),
+    )
+    return _fig_to_png(fig)
 
 
 if __name__ == '__main__':

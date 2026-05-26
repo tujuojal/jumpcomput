@@ -1,46 +1,68 @@
 <!doctype html>
-
-<title>Computatio</title>
-
-<link rel=stylesheet type=text/css href="{{ url_for('static', filename='style.css') }}">
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kicker Computatio</title>
+  <link rel=stylesheet type=text/css href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
 <div class=page>
-  <h1>Computatio</h1>
+  <h1>Kicker Computatio</h1>
+  <p>Physics simulation for ski/snowboard kickers. The green band shows ±10% uncertainty in friction and air drag.
+  Air resistance is quadratic in speed; default coefficient matches
+  <a href="http://biomekanikk.nih.no/xchandbook/ski4.html">wind-tunnel tests for cross-country skiers</a>.
+  More info at <a href="http://users.jyu.fi/~tujuojal/harrasteosio.html">my website</a>.</p>
+  <div class=img>
+    <img src="{{ url_for('plot') }}" width="100%" alt="Default simulation plot">
+  </div>
 
-  <p> This is a testsite for computations for kickers. Updates are coming.... </p>
-  <p> Dec19/2013 -- Now added extra flightpaths to indicate mistake in airdrag coefficient and friction coefficient 
-  up to 10%. Maybe this helps to understand the uncertainty of the result.</p>
-  <p> Apr11/2014 -- Just for a change now, this uses the scipy.integrate.odeint to solve the ode </p> 
-  <p> Friction is taken into account by multiplying the support force by friction coefficient, the inrun is being drawn as
-  the path determined by the forces which are determined by the parameters. So, in principle you should be able to see the
-  numerical error when it is big. </p>
-  <p> Airresistance is quadratic wrt speed, default coefficient is set to correspond some windtunnel tests for crosscountry
-  <a href = "http://biomekanikk.nih.no/xchandbook/ski4.html"> skiers! </a> </p>
-  <p>See
-  <a href="http://users.jyu.fi/~tujuojal/harrasteosio.html"> my website </a> and info there about this project.
-  </p>
-    <div class=img>
-        <img src="{{ url_for('plot') }}" height="80%" width="100%" alt="Wait... computing in process...">
-    </div>
+  <h2>Set the parameters</h2>
+  <form method="POST" action="/">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
 
-{% block content %}
-<h1>Set the parameters</h1>
+    <fieldset>
+      <legend>Inrun</legend>
+      <div class=field>{{ form.friction.label }} {{ form.friction() }}
+        {% for e in form.friction.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.airdrag.label }} {{ form.airdrag() }}
+        {% for e in form.airdrag.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.radius.label }} {{ form.radius() }}
+        {% for e in form.radius.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.radius2.label }} {{ form.radius2() }}
+        {% for e in form.radius2.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.angle.label }} {{ form.angle() }}
+        {% for e in form.angle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.flat.label }} {{ form.flat() }}
+        {% for e in form.flat.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.height.label }} {{ form.height() }}
+        {% for e in form.height.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+    </fieldset>
 
-<form method="POST" action="/">
-    <div>{{ form.friction.label }} {{ form.friction() }}</div>
-    <div>{{ form.airdrag.label }} {{ form.airdrag() }}</div>
-    <div>{{ form.radius.label }} {{ form.radius() }}</div>
-    <div>{{ form.radius2.label }} {{ form.radius2() }}</div>
-    <div>{{ form.angle.label }} {{ form.angle() }}</div>
-    <div>{{ form.flat.label }} {{ form.flat() }} </div>
-    <div>{{ form.height.label }} {{ form.height() }} </div>
-    <div>{{ form.takeheight.label }} {{ form.takeheight() }} </div>
-    <div>{{ form.takeangle.label }} {{ form.takeangle() }} </div>
-    <div>{{ form.landlength.label }} {{ form.landlength() }} </div>
-    <div>{{ form.landangle.label }} {{ form.landangle() }} </div>
-    <div>{{ form.landheight.label }} {{ form.landheight() }} </div>
-    <div>{{ form.landdrop.label }} {{ form.landdrop() }} </div>
-    <button type="submit" class="btn">Submit</button>
-</form>
+    <fieldset>
+      <legend>Takeoff</legend>
+      <div class=field>{{ form.takeangle.label }} {{ form.takeangle() }}
+        {% for e in form.takeangle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.takeheight.label }} {{ form.takeheight() }}
+        {% for e in form.takeheight.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.desitime.label }} {{ form.desitime() }}
+        {% for e in form.desitime.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+    </fieldset>
 
-{% endblock %}
+    <fieldset>
+      <legend>Landing</legend>
+      <div class=field>{{ form.landlength.label }} {{ form.landlength() }}
+        {% for e in form.landlength.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.landangle.label }} {{ form.landangle() }}
+        {% for e in form.landangle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.landheight.label }} {{ form.landheight() }}
+        {% for e in form.landheight.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+      <div class=field>{{ form.landdrop.label }} {{ form.landdrop() }}
+        {% for e in form.landdrop.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
+    </fieldset>
 
+    <button type="submit" class="btn">Compute</button>
+  </form>
+</div>
+</body>
+</html>
