@@ -55,6 +55,14 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'jumpcomput-change-this-secret-in-production')
 
 _UNCERTAINTY_SCALES = [0.9, 1.1]
+_COMPRESSION_M = 0.3  # assumed body compression distance for peak g estimate
+
+
+def _impact_g(v_perp):
+    """Convert normal impact speed (m/s) to peak deceleration in g's."""
+    if v_perp is None:
+        return None
+    return v_perp**2 / (2 * _COMPRESSION_M * 9.81)
 
 
 def _clamp(value, lo, hi, default):
@@ -102,6 +110,7 @@ def _build_figure(friction, airdrag, radius, radius2, angle_deg, takeangle_deg, 
     lent = make_flight(ir, kode)
     alast = make_landing(ir, kode)
     osuma_idx = inter.osuma(lent, alast)
+    g_nom = _impact_g(inter.impact_speed(osuma_idx, lent, alast))
 
     axis.plot(lent.sx[:osuma_idx + 1], lent.sy[:osuma_idx + 1],
               color="red", linewidth=2, label="Flight path")
@@ -110,11 +119,13 @@ def _build_figure(friction, airdrag, radius, radius2, angle_deg, takeangle_deg, 
     axis.plot(alast.xx, alast.yy,
               color="steelblue", linewidth=1.5, label="Landing zone")
 
+    g_band = []
     for band_idx, scale in enumerate(_UNCERTAINTY_SCALES):
         ir2, kode2 = make_inrun(scale)
         lent2 = make_flight(ir2, kode2, scale)
         alast2 = make_landing(ir2, kode2)
         osuma2_idx = inter.osuma(lent2, alast2)
+        g_band.append(_impact_g(inter.impact_speed(osuma2_idx, lent2, alast2)))
         lbl = "±10% uncertainty" if band_idx == 0 else "_nolegend_"
         axis.plot(lent2.sx[:osuma2_idx + 1], lent2.sy[:osuma2_idx + 1],
                   color="green", linewidth=1, label=lbl)
@@ -124,6 +135,18 @@ def _build_figure(friction, airdrag, radius, radius2, angle_deg, takeangle_deg, 
     axis.set_title("Kicker flight path simulation")
     axis.grid(True, alpha=0.3)
     axis.legend(loc='upper right')
+
+    if g_nom is not None:
+        g_band_valid = [g for g in g_band if g is not None]
+        if g_band_valid:
+            g_lo, g_hi = min(g_band_valid), max(g_band_valid)
+            impact_text = f"Landing impact: {g_nom:.1f} g  (band: {g_lo:.1f}–{g_hi:.1f} g)"
+        else:
+            impact_text = f"Landing impact: {g_nom:.1f} g"
+        axis.text(0.98, 0.04, impact_text,
+                  transform=axis.transAxes, ha='right', va='bottom',
+                  fontsize=9, bbox=dict(boxstyle='round', facecolor='lightyellow', alpha=0.85))
+
     return fig
 
 
