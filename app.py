@@ -20,7 +20,7 @@ import land
 import inter
 
 from flask import Flask, make_response, render_template_string, url_for, request, session
-from wtforms import Form, SelectMultipleField, DecimalField, FloatField
+from wtforms import Form, FloatField
 from wtforms.validators import NumberRange
 import matplotlib
 matplotlib.use("agg")
@@ -50,8 +50,6 @@ class Data(Form):
                             validators=[NumberRange(min=0.0,  max=200.0, message='height must be 0–200 m')])
     takeheight = FloatField('Takeoff height (m)',          default=4,
                             validators=[NumberRange(min=0.0,  max=50.0,  message='takeheight must be 0–50 m')])
-    desitime   = FloatField('Desired hang time (s)',       default=2,
-                            validators=[NumberRange(min=0.0,  max=20.0,  message='desitime must be 0–20 s')])
     landlength = FloatField('Landing table length (m)',    default=10,
                             validators=[NumberRange(min=0.0,  max=100.0, message='landlength must be 0–100 m')])
     landangle  = FloatField('Landing angle (°)',           default=24,
@@ -112,8 +110,6 @@ template_form = """<!doctype html>
         {% for e in form.takeangle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
       <div class=field>{{ form.takeheight.label }} {{ form.takeheight() }}
         {% for e in form.takeheight.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.desitime.label }} {{ form.desitime() }}
-        {% for e in form.desitime.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
     </fieldset>
 
     <fieldset>
@@ -182,8 +178,6 @@ completed_template = """<!doctype html>
         {% for e in form.takeangle.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
       <div class=field>{{ form.takeheight.label }} {{ form.takeheight() }}
         {% for e in form.takeheight.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
-      <div class=field>{{ form.desitime.label }} {{ form.desitime() }}
-        {% for e in form.desitime.errors %}<span class=error> {{ e }}</span>{% endfor %}</div>
     </fieldset>
 
     <fieldset>
@@ -265,8 +259,7 @@ def simple():
 ##################################################
 
 @app.route('/plot.png')
-def plot(angle=24., ylengthstr=24., radius=25., radius2=20., flat=4,
-         takeoffAngle=20.*2.*numpy.pi/360., takeoffHeight=4.):
+def plot():
     fig = Figure(figsize=(10, 6))
     axis = fig.add_subplot(1, 1, 1)
 
@@ -274,13 +267,13 @@ def plot(angle=24., ylengthstr=24., radius=25., radius2=20., flat=4,
     ir.C = 0.05
     ir.D = 0.4
     ir.A = ir.D / ir.m
-    ir.ylengthstr = ylengthstr
-    ir.runangle = angle * 2. * numpy.pi / 360.
-    ir.radius = radius
-    ir.radius2 = radius2
-    ir.flat = flat
-    ir.takeoffAngle = takeoffAngle
-    ir.takeoffHeight = takeoffHeight
+    ir.ylengthstr = 24.
+    ir.runangle = 24. * 2. * numpy.pi / 360.
+    ir.radius = 25.
+    ir.radius2 = 20.
+    ir.flat = 4.
+    ir.takeoffAngle = 20. * 2. * numpy.pi / 360.
+    ir.takeoffHeight = 4.
     ir.ratkaise()
     kode = ir.takeoff2()
 
@@ -301,13 +294,13 @@ def plot(angle=24., ylengthstr=24., radius=25., radius2=20., flat=4,
 
     for idx, i in enumerate(lista):
         ir2 = inrunODE.Inrun()
-        ir2.ylengthstr = ylengthstr
-        ir2.runangle = angle * 2. * numpy.pi / 360.
-        ir2.radius = radius
-        ir2.radius2 = radius2
-        ir2.flat = flat
-        ir2.takeoffAngle = takeoffAngle
-        ir2.takeoffHeight = takeoffHeight
+        ir2.ylengthstr = 24.
+        ir2.runangle = 24. * 2. * numpy.pi / 360.
+        ir2.radius = 25.
+        ir2.radius2 = 20.
+        ir2.flat = 4.
+        ir2.takeoffAngle = 20. * 2. * numpy.pi / 360.
+        ir2.takeoffHeight = 4.
         ir2.C = 0.05 * i
         ir2.D = 0.4 * i
         ir2.A = ir2.D / ir2.m
