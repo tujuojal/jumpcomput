@@ -5,9 +5,9 @@ import numpy
 
 
 class Lento:
-    def __init__(self, sxalku=0, syalku=0, vxalku=7, vyalku=5):
-        self.steps = 20
-        self.Time = 4.5
+    def __init__(self, sxalku=0, syalku=0, vxalku=7, vyalku=5, steps=20, time=4.5):
+        self.steps = steps
+        self.Time = time
         self.dt = self.Time / self.steps
         self.D = 0.4
         self.g = 9.81

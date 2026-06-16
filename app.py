@@ -214,71 +214,95 @@ app.secret_key = os.environ.get('SECRET_KEY', 'jumpcomput-change-this-secret-in-
 # Scaling factors for uncertainty band (±10% on friction and airdrag)
 lista = [0.9, 1.1]
 
-def _efh_along_landing(lent, alast):
+def _efh_sweep(lent, alast, n=25, krange=(0.65, 1.35)):
     """
-    Equivalent Fall Height at each sample point of the landing zone.
-    EFH = v_n² / (2g) where v_n is the velocity component perpendicular
-    to the slope surface (the component that causes the impact).
-    Returns NaN for points outside the flight trajectory x-range.
+    Compute EFH across a wide range of the landing zone by running N flight
+    simulations with takeoff speed scaled from krange[0] to krange[1] times
+    the nominal speed.  Each trajectory lands at a different point on the
+    slope, giving full EFH coverage rather than a single flight path.
+
+    Returns (x_sorted, efh_sorted) — one (x, EFH) pair per trajectory that
+    successfully intersects the landing zone.
     """
     g = 9.81
-    sx = lent.sx
-    if not numpy.all(numpy.diff(sx) > 0):
-        return numpy.full(len(alast.xx), numpy.nan)
+    v0    = float(numpy.sqrt(lent.vxalku**2 + lent.vyalku**2))
+    theta = float(numpy.arctan2(lent.vyalku, lent.vxalku))
 
-    efh = numpy.full(len(alast.xx), numpy.nan)
-    for j, x in enumerate(alast.xx):
-        if x < sx[0] or x > sx[-1]:
+    xs, efhs = [], []
+    for k in numpy.linspace(krange[0], krange[1], n):
+        vx0 = k * v0 * numpy.cos(theta)
+        vy0 = k * v0 * numpy.sin(theta)
+        # Use finer steps and longer time for better intersection accuracy
+        lk = lentoODE.Lento(float(lent.sxalku), float(lent.syalku),
+                             float(vx0), float(vy0), steps=60, time=7.0)
+        lk.D = lent.D
+        lk.A = lent.A
+
+        idx = inter.osuma(lk, alast)
+        if idx >= len(lk.sx) - 1:
             continue
-        vx = float(numpy.interp(x, sx, lent.vx))
-        vy = float(numpy.interp(x, sx, lent.vy))
 
-        # Slope angle below horizontal (positive = downward) via numeric derivative
-        dx = 1e-3
-        dy = alast.alasgeom(x + dx) - alast.alasgeom(x)
-        alpha = numpy.arctan2(-dy, dx)
+        x  = float(lk.sx[idx])
+        vx = float(lk.vx[idx])
+        vy = float(lk.vy[idx])
 
-        # Outward normal to slope surface: (sin α, cos α)
-        # v_n < 0 means moving into the slope (impact)
+        dx_s = 1e-3
+        dy   = alast.alasgeom(x + dx_s) - alast.alasgeom(x)
+        alpha = float(numpy.arctan2(-dy, dx_s))
+
         v_n = vx * numpy.sin(alpha) + vy * numpy.cos(alpha)
-        efh[j] = (v_n ** 2) / (2.0 * g)  # always ≥ 0
+        xs.append(x)
+        efhs.append(v_n**2 / (2.0 * g))
 
-    return efh
+    if not xs:
+        return numpy.array([]), numpy.array([])
+
+    order = numpy.argsort(xs)
+    return numpy.array(xs)[order], numpy.array(efhs)[order]
 
 
 def _plot_landing_efh(axis, fig, lent, alast):
     """
-    Draw the landing zone as a colour-mapped line showing impact EFH.
-    Green = low impact, red = high impact.
+    Draw the landing zone as a smooth green-to-red gradient showing impact EFH.
+    Green = safe landing, yellow = moderate, red = hard impact.
+    Sections outside the sweep range are drawn in light grey.
     Returns a proxy Line2D for the legend.
     """
-    efh = _efh_along_landing(lent, alast)
-    efh_mid = 0.5 * (efh[:-1] + efh[1:])
+    xs_sweep, efhs_sweep = _efh_sweep(lent, alast)
 
-    xy = numpy.column_stack([alast.xx, alast.yy])
+    # Interpolate sweep results onto the landing zone sample grid
+    efh_at_xx = numpy.full(len(alast.xx), numpy.nan)
+    if xs_sweep.size >= 2:
+        for j, x in enumerate(alast.xx):
+            if xs_sweep[0] <= x <= xs_sweep[-1]:
+                efh_at_xx[j] = float(numpy.interp(x, xs_sweep, efhs_sweep))
+
+    # Each segment gets the midpoint EFH value
+    efh_mid = 0.5 * (efh_at_xx[:-1] + efh_at_xx[1:])
+
+    xy       = numpy.column_stack([alast.xx, alast.yy])
     segments = numpy.stack([xy[:-1], xy[1:]], axis=1)
 
-    valid = ~numpy.isnan(efh_mid)
-    finite_efh = efh[~numpy.isnan(efh)]
-    vmax = max(float(finite_efh.max()) if finite_efh.size else 1.0, 1.0)
+    valid  = ~numpy.isnan(efh_mid)
+    finite = efh_at_xx[~numpy.isnan(efh_at_xx)]
+    vmax   = max(float(finite.max()) if finite.size else 1.0, 0.5)
 
-    norm  = matplotlib.colors.Normalize(vmin=0, vmax=vmax)
-    cmap  = matplotlib.cm.RdYlGn_r
+    norm = matplotlib.colors.Normalize(vmin=0, vmax=vmax)
+    cmap = matplotlib.cm.RdYlGn_r
 
     if numpy.any(~valid):
         axis.add_collection(
             LineCollection(segments[~valid], colors='lightgrey', linewidth=2))
 
     if numpy.any(valid):
-        lc = LineCollection(segments[valid], cmap=cmap, norm=norm, linewidth=2.5)
+        lc = LineCollection(segments[valid], cmap=cmap, norm=norm, linewidth=3)
         lc.set_array(efh_mid[valid])
         axis.add_collection(lc)
         cbar = fig.colorbar(lc, ax=axis, fraction=0.03, pad=0.02)
         cbar.set_label('Impact EFH (m)', fontsize=9)
 
-    mid_color = cmap(0.25)  # greenish proxy for legend
-    return matplotlib.lines.Line2D([0], [0], color=mid_color,
-                                   linewidth=2.5, label='Landing (EFH)')
+    return matplotlib.lines.Line2D([0], [0], color=cmap(0.25),
+                                   linewidth=3, label='Landing EFH')
 
 
 def _clamp(value, lo, hi, default):
