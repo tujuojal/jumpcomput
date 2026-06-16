@@ -24,8 +24,12 @@ from wtforms import Form, FloatField
 from wtforms.validators import NumberRange
 import matplotlib
 matplotlib.use("agg")
+import matplotlib.colors
+import matplotlib.cm
+import matplotlib.lines
 from matplotlib.backends.backend_agg import FigureCanvasAgg as FigureCanvas
 from matplotlib.figure import Figure
+from matplotlib.collections import LineCollection
 
 ############################################################
 ## Data of the computation via WTForm ##
@@ -210,6 +214,73 @@ app.secret_key = os.environ.get('SECRET_KEY', 'jumpcomput-change-this-secret-in-
 # Scaling factors for uncertainty band (±10% on friction and airdrag)
 lista = [0.9, 1.1]
 
+def _efh_along_landing(lent, alast):
+    """
+    Equivalent Fall Height at each sample point of the landing zone.
+    EFH = v_n² / (2g) where v_n is the velocity component perpendicular
+    to the slope surface (the component that causes the impact).
+    Returns NaN for points outside the flight trajectory x-range.
+    """
+    g = 9.81
+    sx = lent.sx
+    if not numpy.all(numpy.diff(sx) > 0):
+        return numpy.full(len(alast.xx), numpy.nan)
+
+    efh = numpy.full(len(alast.xx), numpy.nan)
+    for j, x in enumerate(alast.xx):
+        if x < sx[0] or x > sx[-1]:
+            continue
+        vx = float(numpy.interp(x, sx, lent.vx))
+        vy = float(numpy.interp(x, sx, lent.vy))
+
+        # Slope angle below horizontal (positive = downward) via numeric derivative
+        dx = 1e-3
+        dy = alast.alasgeom(x + dx) - alast.alasgeom(x)
+        alpha = numpy.arctan2(-dy, dx)
+
+        # Outward normal to slope surface: (sin α, cos α)
+        # v_n < 0 means moving into the slope (impact)
+        v_n = vx * numpy.sin(alpha) + vy * numpy.cos(alpha)
+        efh[j] = (v_n ** 2) / (2.0 * g)  # always ≥ 0
+
+    return efh
+
+
+def _plot_landing_efh(axis, fig, lent, alast):
+    """
+    Draw the landing zone as a colour-mapped line showing impact EFH.
+    Green = low impact, red = high impact.
+    Returns a proxy Line2D for the legend.
+    """
+    efh = _efh_along_landing(lent, alast)
+    efh_mid = 0.5 * (efh[:-1] + efh[1:])
+
+    xy = numpy.column_stack([alast.xx, alast.yy])
+    segments = numpy.stack([xy[:-1], xy[1:]], axis=1)
+
+    valid = ~numpy.isnan(efh_mid)
+    finite_efh = efh[~numpy.isnan(efh)]
+    vmax = max(float(finite_efh.max()) if finite_efh.size else 1.0, 1.0)
+
+    norm  = matplotlib.colors.Normalize(vmin=0, vmax=vmax)
+    cmap  = matplotlib.cm.RdYlGn_r
+
+    if numpy.any(~valid):
+        axis.add_collection(
+            LineCollection(segments[~valid], colors='lightgrey', linewidth=2))
+
+    if numpy.any(valid):
+        lc = LineCollection(segments[valid], cmap=cmap, norm=norm, linewidth=2.5)
+        lc.set_array(efh_mid[valid])
+        axis.add_collection(lc)
+        cbar = fig.colorbar(lc, ax=axis, fraction=0.03, pad=0.02)
+        cbar.set_label('Impact EFH (m)', fontsize=9)
+
+    mid_color = cmap(0.25)  # greenish proxy for legend
+    return matplotlib.lines.Line2D([0], [0], color=mid_color,
+                                   linewidth=2.5, label='Landing (EFH)')
+
+
 def _clamp(value, lo, hi, default):
     """Return value clamped to [lo, hi], or default if value is not a number."""
     try:
@@ -320,14 +391,15 @@ def plot():
         lbl = "±10% uncertainty" if idx == 0 else "_nolegend_"
         axis.plot(xs2[:osuma2_idx+1], ys2[:osuma2_idx+1], color="green", linewidth=1, label=lbl)
 
+    efh_proxy = _plot_landing_efh(axis, fig, lent, alast)
     axis.plot(xs[:osuma_idx+1], ys[:osuma_idx+1], color="red", linewidth=2, label="Flight path")
     axis.plot(ir.sx[:kode+1], ir.sy[:kode+1], color="black", linewidth=2, label="Kicker")
-    axis.plot(alast.xx, alast.yy, color="steelblue", linewidth=1.5, label="Landing zone")
     axis.set_xlabel("Horizontal distance (m)")
     axis.set_ylabel("Height (m)")
     axis.set_title("Kicker flight path simulation")
     axis.grid(True, alpha=0.3)
-    axis.legend(loc='upper right')
+    axis.legend(handles=[efh_proxy] + axis.get_legend_handles_labels()[0],
+                loc='upper right')
     canvas = FigureCanvas(fig)
     output = BytesIO()
     canvas.print_png(output)
@@ -390,9 +462,9 @@ def replot():
     xs = lent.sx
     ys = lent.sy
 
+    efh_proxy = _plot_landing_efh(axis, fig, lent, alast)
     axis.plot(xs[:osuma_idx+1], ys[:osuma_idx+1], color="red", linewidth=2, label="Flight path")
     axis.plot(ir.sx[:kode+1], ir.sy[:kode+1], color="black", linewidth=2, label="Kicker")
-    axis.plot(alast.xx, alast.yy, color="steelblue", linewidth=1.5, label="Landing zone")
 
     for idx, i in enumerate(lista):
         ir2 = inrunODE.Inrun()
@@ -426,7 +498,8 @@ def replot():
     axis.set_ylabel("Height (m)")
     axis.set_title("Kicker flight path simulation")
     axis.grid(True, alpha=0.3)
-    axis.legend(loc='upper right')
+    axis.legend(handles=[efh_proxy] + axis.get_legend_handles_labels()[0],
+                loc='upper right')
     canvas = FigureCanvas(fig)
     output = BytesIO()
     canvas.print_png(output)
