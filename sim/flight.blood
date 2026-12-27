@@ -77,8 +77,9 @@ pub fn fly(ground: [f64], dx: f64, l: Launch) -> Option<Landing> {
 pub struct Ride { speed: f64, load: f64 }
 
 /// Slides down `run` (heights every `dx` metres, ending at the lip) against friction and drag.
-/// Friction follows the pressure on the snow, so it rises in the takeoff curve.
-pub fn ride(run: [f64], dx: f64, start: f64, friction: f64, drag: f64) -> Ride {
+/// Friction follows the pressure on the snow, so it rises in the takeoff curve. Drag acts on the speed
+/// relative to a horizontal `wind`; only its part along the slope counts.
+pub fn ride(run: [f64], dx: f64, start: f64, friction: f64, drag: f64, wind: f64) -> Ride {
     let v2 = start * start
     let load: f64 = 0.0
     if run.len() < 2 || !(dx > 0.0) { return Ride { speed: start, load: load } }
@@ -90,36 +91,44 @@ pub fn ride(run: [f64], dx: f64, start: f64, friction: f64, drag: f64) -> Ride {
         let bend = (dy / dx - before) / dx * cos * cos * cos
         let press = std.f64.max(0.0, GRAVITY * cos + v2 * bend)
         load = std.f64.max(load, press / GRAVITY)
-        v2 += 2.0 * (-GRAVITY * dy - (friction * press + drag * v2) * ds)
+        let v = std.f64.sqrt(v2)
+        let air = std.f64.sqrt(std.f64.max(0.0, v2 - 2.0 * v * wind * cos + wind * wind))
+        v2 += 2.0 * (-GRAVITY * dy - (friction * press + drag * air * (v - wind * cos)) * ds)
         if !(v2 > 0.0) { return Ride { speed: 0.0, load: load } }
         before = dy / dx
     }
     Ride { speed: std.f64.sqrt(v2), load: load }
 }
 
+/// Velocity just after the lip. `pop` is the height of the rider's jump on flat ground; it becomes a
+/// speed of sqrt(2 g pop) at right angles to a lip of this `slope`.
+pub fn takeoff(speed: f64, slope: f64, pop: f64, wind: f64, drag: f64) -> Launch {
+    let cos = 1.0 / std.f64.sqrt(1.0 + slope * slope)
+    let up = std.f64.sqrt(2.0 * GRAVITY * std.f64.max(0.0, pop))
+    Launch { vx: (speed - up * slope) * cos, vy: (speed * slope + up) * cos, wind: wind, drag: drag }
+}
+
 pub const FIELDS: u64 = 10
 
 /// Sends `out.len() / FIELDS` riders down `run` and over `ground`; returns how many landed.
-/// `p` holds mean and standard deviation pairs for friction, starting speed, drag, pop (extra upward
-/// speed) and wind, then the slope of the lip. Each rider writes: landing x, time, fall height, lip
+/// `p` holds mean and standard deviation pairs for friction, starting speed, drag, pop height
+/// and wind, then the slope of the lip. Each rider writes: landing x, time, fall height, lip
 /// speed, load, friction, starting speed, drag, pop, wind. Landing values are -1 without a landing.
 @export("jump_cloud")
 pub fn jump_cloud(run: [f64], ground: [f64], dx: f64, p: [f64], seed: u32, mut out: [f64]) -> u32 {
     if p.len() != 11 { return 0 }
     let r = std.rand.seeded(seed.to_u64())
-    let cos = 1.0 / std.f64.sqrt(1.0 + p[10] * p[10])
     let landed: u32 = 0
     for i: u64 in 0..out.len() / FIELDS {
         let friction = std.f64.max(0.0, p[0] + p[1] * r.normal())
         let start = std.f64.max(0.0, p[2] + p[3] * r.normal())
         let drag = std.f64.max(0.0, p[4] + p[5] * r.normal())
-        let pop = p[6] + p[7] * r.normal()
+        let pop = std.f64.max(0.0, p[6] + p[7] * r.normal())
         let wind = p[8] + p[9] * r.normal()
-        let at_lip = ride(run, dx, start, friction, drag)
+        let at_lip = ride(run, dx, start, friction, drag, wind)
         let hit = Landing { x: -1.0, time: -1.0, fall_height: -1.0 }
         if at_lip.speed > 0.0 {
-            let vx = at_lip.speed * cos
-            if fly(ground, dx, Launch { vx: vx, vy: vx * p[10] + pop, wind: wind, drag: drag }) is .Some(found) {
+            if fly(ground, dx, takeoff(at_lip.speed, p[10], pop, wind, drag)) is .Some(found) {
                 hit = found
                 landed += 1
             }

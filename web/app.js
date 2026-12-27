@@ -9,14 +9,14 @@ const PRESETS = {
   Large: { height: 3.2, angle: 13, straight: 1, back: 1, step: 0.6, table: 13, round: 4, fall: 0.7, length: 22, runout: 14, width: 10 },
 };
 const START = { ...EXAMPLE, lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, width: 8,
-  snow: 0.5, limit: 1.5, load: 2.5, preset: 'Medium', mean: [0.05, 2, 0.004, 0.5, 0], sd: [0.015, 1, 0.0008, 0.4, 2] };
+  snow: 0.5, limit: 1.5, load: 2.5, preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], version: 4 };
 const STEPS = {
   map: ['Pick the spot', 'Pick a line down the hill', 'Start is the highest place riders could drop in. Finish is where they have slowed down again after landing.'],
   slope: ['Read the slope', 'See how steep it is', 'The hill along your line at true scale. The colour of the ground shows the steepness.'],
   jump: ['Shape the jump', 'Shape the takeoff and landing', 'Drag any point, or type exact values below. The angles in the ground are the hill’s own slope.'],
   ride: ['Send riders', 'Send thousands of riders over it', 'Every line is one rider with their own speed, pop, wind and snow. The landing is coloured by impact.'],
 };
-const FACTORS = [['Snow friction', '', 3], ['Speed at the start', 'm/s', 1], ['Air drag', 'per metre', 4], ['Pop at the lip', 'm/s upward', 1], ['Wind along the line', 'm/s, + is tailwind', 1]];
+const FACTORS = [['Snow friction', '', 3], ['Speed at the start', 'm/s', 1], ['Air drag', 'per metre', 4], ['Pop height', 'cm', 100], ['Wind along the line', 'm/s, + is tailwind', 1]];
 const GROUPS = [['good', 'Good landing', 'var(--ok)'], ['hard', 'On the landing, but too hard', 'var(--hot)'], ['short', 'Short, on the table', 'var(--hot)'], ['long', 'Too far, past the landing', 'var(--hot)'], ['stuck', 'Too slow to reach the lip', 'var(--soft)']];
 
 let st = structuredClone(START), step = 'map', undo = [], hill, blurred, rough, relief, sim, prof, shape, cloud, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
@@ -148,7 +148,8 @@ function build(p) {
   return { L, lip, D, drop: D * DX, ride: run.slice(D), hillSlope: (kn - p.knuckle - endY) / p.length, T, S, d, reach, back, round, lipY, deckY, kn, deck, fall, lipSlope, slope, run, ground, fill, away, top: x => top(x), curve: (1 + slope * slope) ** 1.5 / bend };
 }
 const inputs = (p, still) => FACTORS.flatMap((_, i) => [p.mean[i], still ? 0 : p.sd[i]]).concat(tan(p.angle));
-const launch = (s, v, pop, wind, drag) => { const c = 1 / Math.hypot(1, s.lipSlope); return [v * c, v * c * s.lipSlope + pop, wind, drag]; };
+// Same as `takeoff` in the simulator: a pop of this height, at right angles to the lip.
+const launch = (s, v, pop, wind, drag) => { const c = 1 / Math.hypot(1, s.lipSlope), up = Math.sqrt(2 * 9.81 * Math.max(0, pop)); return [(v - up * s.lipSlope) * c, (v * s.lipSlope + up) * c, wind, drag]; };
 // Finds the drop-in from which the typical rider lands 40% down the landing. A longer in-run lands further.
 function findDrop(p) {
   const s = build({ ...p, drop: 0 }), goal = p.table + p.length * 0.4, q = inputs(p, true);
@@ -487,7 +488,7 @@ function setup() {
     i.onchange = () => { if (i.type === 'range') refresh(); else apply(); last = ''; };
   });
   $('asm').innerHTML = '<span></span><small>Typical</small><small>Varies by ±</small>' + FACTORS.map((f, i) => `<label for="m${i}">${f[0]}<small>${f[1]}</small></label><input id="m${i}" type="number" step="any" data-a="mean" data-i="${i}"><input id="d${i}" type="number" step="any" min="0" data-a="sd" data-i="${i}" aria-label="${f[0]}, variation">`).join('');
-  document.querySelectorAll('#asm input').forEach(i => { i.onchange = () => { const v = parseFloat(i.value), k = +i.dataset.i; if (!Number.isFinite(v)) { fillAsm(); return; } remember(); st[i.dataset.a][k] = i.dataset.a === 'sd' || k < 3 ? Math.max(0, v) : v; fillAsm(); refresh(); }; });
+  document.querySelectorAll('#asm input').forEach(i => { i.onchange = () => { const v = parseFloat(i.value), k = +i.dataset.i; if (!Number.isFinite(v)) { fillAsm(); return; } remember(); st[i.dataset.a][k] = (i.dataset.a === 'sd' || k < 4 ? Math.max(0, v) : v) / (k === 3 ? 100 : 1); fillAsm(); refresh(); }; });
   $('draw').onclick = () => { drawing = 1; tip('Tap where riders start, high on the hill.'); drawMap(); };
   $('whole').onclick = () => { fitTo(0, 0, HILL, HILL); drawMap(); };
   $('sample').onclick = () => { remember(); drawing = 0; Object.assign(st, structuredClone(EXAMPLE)); readLine(); placeJump(); refresh(); fitLine(); drawMap(); };
@@ -503,14 +504,18 @@ function setup() {
   $('again').onclick = () => { seed++; refresh(); };
   addEventListener('hashchange', () => go(location.hash.slice(1), false)); addEventListener('popstate', () => go(location.hash.slice(1), false));
 }
-const fillAsm = () => document.querySelectorAll('#asm input').forEach(i => { i.value = st[i.dataset.a][i.dataset.i]; });
+const fillAsm = () => document.querySelectorAll('#asm input').forEach(i => { const k = +i.dataset.i; i.value = +(st[i.dataset.a][k] * (k === 3 ? 100 : 1)).toPrecision(6); });
 const valid = s => s && Object.keys(START).every(k => typeof s[k] === typeof START[k] && (!Array.isArray(START[k]) || Array.isArray(s[k]) && s[k].length === START[k].length && s[k].every(Number.isFinite)));
 async function start(kept) {
   setup();
   if (!kept?.st) try { kept = JSON.parse(localStorage.getItem('jumpplan1')); } catch {}
   const saved = kept?.st, first = saved && !('knuckle' in saved);
-  if (first) { const { a, b, snow, limit, mean, sd, preset } = saved; kept.st = { ...START, a, b, snow, limit, mean, sd, preset: PRESETS[preset] ? preset : 'Medium' }; }
+  if (first) { const { a, b, snow, limit, mean, sd, preset } = saved; kept.st = { ...START, a, b, snow, limit, mean, sd, preset: PRESETS[preset] ? preset : 'Medium', version: 0 }; }
   if (saved && !first && !('drop' in saved)) kept.st = { ...saved, drop: 0 }; // older plans started at the top of the line
+  if (kept?.st && !kept.st.version) { // pop used to be an upward speed in m/s
+    const { mean, sd } = kept.st, v = mean?.[3], d = sd?.[3], usual = v === 0.5 && d === 0.4;
+    kept.st = { ...kept.st, version: 4, mean: mean?.with(3, usual ? 0.2 : Math.max(0, v) ** 2 / 19.62), sd: sd?.with(3, usual ? 0.08 : Math.abs(v * d) / 9.81) };
+  }
   const old = valid(kept?.st); if (old) st = kept.st;
   try {
     [sim, hill] = await Promise.all([loadSim(), loadHill()]);
