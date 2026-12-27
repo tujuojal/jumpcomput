@@ -128,7 +128,7 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 <p>The simulator is written in Blood and runs in your browser as WebAssembly. The rest is plain JavaScript.</p>
 
 <h3 id="a-re">How results are defined</h3>
-<ul class="dots"><li><b>Good landing:</b> between the knuckle and the end of the landing, within its width, with h at or below your limit. The default limit is an assumption. One study cites about 1.5 m as the most that legs can absorb [3].</li>
+<ul class="dots"><li><b>Good landing:</b> between the knuckle and the end of the landing, within its width, with h at or below your limit. The default limit is an assumption. Experiments with elite ski jumpers put the most that legs can absorb at about 1.5 m, and a measured research jump was designed for 0.5 m [3]. Ordinary riders should be expected to manage less than the elite figure.</li>
 <li><b>Safe speeds:</b> the widest unbroken range of lip speeds that gives a good landing for a rider on the centre line.</li>
 <li><b>Acceptable ranges:</b> the 5th to 95th percentile of each input among the good landings. They describe one input at a time, so a rider inside every range can still land badly.</li>
 <li><b>What decides how far riders fly:</b> the squared correlation between each input and the landing distance, scaled to add up to 100%. It only sees linear effects.</li></ul>
@@ -147,7 +147,7 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 <li><b>Trees:</b> Mapzen terrain tiles on AWS minus the survey ground, with a constant 15.1 m offset removed.</li></ul>
 <ol><li>Wolfsperger, Meyer, Gilgien (2021). <a href="https://doi.org/10.3389/fmech.2021.728722" target="_blank" rel="noopener">The snow-friction of freestyle skis and snowboards predicted from snow physical quantities</a>.</li>
 <li>Hubbard (2009). <a href="https://store.astm.org/stp47480s.html" target="_blank" rel="noopener">Ski jump landing surface design, ASTM STP 47480S</a>.</li>
-<li>Petrone, Cognolato, McNeil and others. <a href="https://arxiv.org/abs/1611.04448" target="_blank" rel="noopener">Designing, building, measuring and testing a constant equivalent fall height terrain park jump</a>, citing Minetti and others.</li>
+<li>Petrone, Cognolato, McNeil, Hubbard (2016). <a href="https://arxiv.org/abs/1611.04448" target="_blank" rel="noopener">Designing, building, measuring and testing a constant equivalent fall height terrain park jump</a>. The 1.5 m figure is from Minetti and others, cited there.</li>
 <li>National Land Survey of Finland. <a href="https://www.maanmittauslaitos.fi/en/node/10715" target="_blank" rel="noopener">Elevation model 2 m, product description</a>.</li></ol>
 </article>
 <footer><div class="in"><p><b>A mockup for trying the idea, not for building a real jump.</b> The ground is the survey's bare terrain without snow. Trees come from older, coarser data and may be out of date. Riders are treated as a single point that takes off along the lip.</p><p>Ground, map and aerial photo: National Land Survey of Finland, Elevation model 2 m, Topographic Map and orthophotos, December 2026, CC BY 4.0. Trees: Mapzen terrain tiles on AWS, probably ArcticDEM, created by the Polar Geospatial Center from Maxar imagery. Flight simulation written in Blood. <a href="#about" id="f-about" style="color:inherit">Equations and assumptions</a></p></div></footer>
