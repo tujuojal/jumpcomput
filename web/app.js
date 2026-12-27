@@ -234,6 +234,28 @@ function results() {
   const r2 = FACTORS.map((_, i) => { const m = mean(o => cloud[o + 5 + i]), v = mean(o => (cloud[o + 5 + i] - m) ** 2), c = mean(o => (cloud[o + 5 + i] - m) * (cloud[o] - mx)); return v > 1e-18 && vx > 0 ? c * c / v / vx : 0; });
   return { N, count, falls, r2, total: r2.reduce((a, b) => a + b, 0) || 1 };
 }
+// Riders drawn as paths: the first 160, or the first 160 good ones.
+function drawn() {
+  const a = []; for (let r = 0; r < cloud.length / FIELDS && a.length < 160; r++) if (look.good ? group(r * FIELDS) === 'good' : r < 160) a.push(r);
+  return a;
+}
+// For each quantity: the middle 90% among good riders, and the share of good riders across the range of all riders.
+const RANGES = [['Speed at the lip', 'km/h', 3, 3.6, 0], ['Landing, from the lip', 'm', 0, 1, 1], ['Speed at the start', 'km/h', 6, 3.6, 1], ['Snow friction', '', 5, 1, 3], ['Air drag', 'per metre', 7, 1, 4], ['Pop height', 'cm', 8, 100, 0], ['Wind along the line', 'm/s', 9, 1, 1]];
+function ranges(bins = 18) {
+  return RANGES.map(([name, unit, field, scale, digits]) => {
+    const all = [], good = [];
+    for (let o = 0; o < cloud.length; o += FIELDS) { const g = group(o); if (field === 3 && g === 'stuck' || field === 0 && cloud[o] < 0) continue; const v = cloud[o + field] * scale; all.push(v); if (g === 'good') good.push(v); }
+    all.sort((a, b) => a - b); good.sort((a, b) => a - b);
+    const lo = quant(all, .01), hi = quant(all, .99), n = Array(bins).fill(0), ok = Array(bins).fill(0), at = v => v < lo || v > hi || hi <= lo ? -1 : Math.min(bins - 1, Math.floor((v - lo) / (hi - lo) * bins));
+    for (const v of all) if (at(v) >= 0) n[at(v)]++;
+    for (const v of good) if (at(v) >= 0) ok[at(v)]++;
+    return { name, unit, digits, lo, hi, count: good.length, good: [quant(good, .05), quant(good, .95)], share: n.map((c, i) => c < 5 ? null : ok[i] / c) };
+  });
+}
+function rangeRow(r) {
+  const f = v => num(v, r.digits).replace(/^-(0(\.0+)?)$/, '$1').replace('-', '−'), place = v => num(clamp((v - r.lo) / (r.hi - r.lo) * 100, 0, 100)), [a, b] = r.good, same = !(r.hi > r.lo);
+  return `<div class="rg"><span>${r.name}</span><b>${same || f(a) === f(b) ? f(a) : `${f(a)} to ${f(b)}`} ${r.unit}</b>` + (same ? '<small>The same for every rider</small>' : `<div class="strip">${r.share.map(p => `<i style="--p:${p === null ? 0 : num(p * 100, 0)}%"${p === null ? ' class="few"' : ''}></i>`).join('')}<em style="left:${place(a)}%;right:${num(100 - place(b))}%"></em></div><small>${f(r.lo)}</small><small>${f(r.hi)}</small>`) + '</div>';
+}
 const pc = (a, b) => { const p = a / b * 100; return p > 0 && p < 1 ? '<1%' : p < 100 && p > 99 ? '>99%' : Math.round(p) + '%'; };
 const bar = (name, share, text, c) => `<div class="bar" style="--w:${num(share * 100)}%;--c:${c}"><span>${name}</span><b>${text}</b><i></i></div>`;
 const li = rows => rows.map(r => Array.isArray(r) ? `<li class="warn">${r[0]}</li>` : `<li>${r}</li>`).join('');
@@ -265,6 +287,8 @@ function show() {
   $('outcomes').innerHTML = GROUPS.filter(g => g[0] !== 'stuck' || R.count.stuck).map(g => bar(g[1], R.count[g[0]] / R.N, pc(R.count[g[0]], R.N), g[2])).join('') + `<p class="note">${whole(R.N)} simulated riders.</p>`;
   $('drivers').innerHTML = R.falls.length > 20 ? FACTORS.map((f, i) => [f[0], R.r2[i] / R.total]).sort((a, b) => b[1] - a[1]).map(([n, r]) => bar(n, r, pc(r, 1), 'light-dark(#6a4ba3,#a88be0)')).join('') : '<p>Too few riders land to tell.</p>';
   $('impact').innerHTML = R.falls.length ? li([`Typical rider: like dropping <b>${num(quant(R.falls, .5))} m</b> onto flat ground`, `Hardest 5%: more than <b>${num(quant(R.falls, .95))} m</b>`, `Typical time in the air: ${num(Math.max(0, s.nominal[1]))} s`]) : li([['Nobody lands on this line.']]);
+  $('goodnote').textContent = R.count.good ? `${whole(R.count.good)} of ${whole(R.N)} riders (${pc(R.count.good, R.N)}) land between the knuckle and the end of the landing, at ${num(st.limit, 2)} m impact or less. The numbers are the middle 90% of those riders.` : `No rider lands between the knuckle and the end of the landing at ${num(st.limit, 2)} m impact or less, so there is no acceptable range.`;
+  $('ranges').innerHTML = R.count.good ? ranges().map(rangeRow).join('') : ''; $('rangekey').hidden = !R.count.good;
   $('undo').disabled = !undo.length;
   document.querySelectorAll('input[data-k]').forEach(i => { const k = i.dataset.k; if (k === 'lip') i.max = Math.floor(prof.len - st.table - st.length - 4); if (k === 'inrun') i.max = shape.lip; i.value = +getv(k).toFixed(CTL[k][5]); });
   document.querySelectorAll('#presets button').forEach(b => { const on = st.preset === b.textContent; b.setAttribute('aria-pressed', on); b.style.borderColor = on ? 'var(--hot)' : ''; });
@@ -281,8 +305,8 @@ function fitTo(x0, y0, x1, y1) {
 }
 function fitLine() { const p = 45; fitTo(Math.min(st.a[0], st.b[0]) - p, Math.min(st.a[1], st.b[1]) - p, Math.max(st.a[0], st.b[0]) + p, Math.max(st.a[1], st.b[1]) + p); }
 // Backgrounds: images of the same square as the heights, first a small overview, then sharper tiles where they are in view.
-const look = { base: 'map', steep: false }, images = new Map();
-try { const l = JSON.parse(localStorage.getItem('jumplook1')); if (['map', 'photo', 'relief'].includes(l?.base)) Object.assign(look, { base: l.base, steep: !!l.steep }); } catch {}
+const look = { base: 'map', steep: false, good: false }, images = new Map();
+try { const l = JSON.parse(localStorage.getItem('jumplook1')); if (['map', 'photo', 'relief'].includes(l?.base)) Object.assign(look, { base: l.base, steep: !!l.steep, good: !!l.good }); } catch {}
 function picture(name) {
   if (!images.has(name)) { const im = new Image(); im.onload = () => { if (step === 'map' && relief) drawMap(); }; im.src = `map/${name}.webp`; images.set(name, im); }
   const im = images.get(name); return im.complete && im.naturalWidth ? im : null;
@@ -299,8 +323,8 @@ function drawTiles(g, w, h, scale) { // scale: screen pixels per height pixel
 }
 function setLook(change) {
   Object.assign(look, change); try { localStorage.setItem('jumplook1', JSON.stringify(look)); } catch {}
-  for (const b of ['map', 'photo', 'relief']) $('b-' + b).setAttribute('aria-pressed', look.base === b); $('b-steep').setAttribute('aria-pressed', look.steep);
-  if (step === 'map' && relief) { drawMap(); keys(); }
+  for (const b of ['map', 'photo', 'relief']) $('b-' + b).setAttribute('aria-pressed', look.base === b); $('b-steep').setAttribute('aria-pressed', look.steep); $('b-good').setAttribute('aria-pressed', look.good);
+  if (relief && shape) { pick = -1; paint(); keys(); }
 }
 function drawMap() {
   const w = cv.clientWidth, h = cv.clientHeight, d = devicePixelRatio || 1; if (!w) return;
@@ -401,7 +425,7 @@ function drawSide() {
   const rg = frozen || (all ? [0, prof.len] : window_(Math.max(0, lip - Math.max(s.reach, 8) - 6), Math.min(prof.len, lip + st.table + st.length + Math.max(8, st.runout / 2) + 4)));
   const k = W / (rg[1] - rg[0]), i0 = Math.floor(rg[0] / DX), i1 = Math.min(prof.n, Math.ceil(rg[1] / DX));
   let hi = -1e9, lo = 1e9; for (let i = i0; i <= i1; i++) { hi = Math.max(hi, surface(i)); lo = Math.min(lo, prof.y[i]); }
-  hi = Math.max(hi + (all ? 0 : 1), all ? -1e9 : s.lipY + 5) + 30 / k; lo -= (all ? 34 : 84) / k;
+  hi = Math.max(hi + (all ? 0 : 1), all ? -1e9 : s.lipY + 5) + (step === 'ride' && W < 640 ? 76 : 30) / k; lo -= (all ? 34 : 84) / k;
   if (frozen?.y) [lo, hi] = frozen.y;
   const H = clamp((hi - lo) * k, 200, 640); sc = { k, x0: rg[0], hi, rg, y: [lo, hi] };
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
@@ -422,8 +446,8 @@ function drawSide() {
     h += txt(12, H - 12, 'Start', 'start', '#fff') + txt(W - 12, H - 12, `${whole(prof.len)} m`, 'end', '#fff');
   } else {
     if (step === 'ride') {
-      const many = Math.min(160, cloud.length / FIELDS), last = lip + st.table + st.length + 14;
-      for (let r = 0; r < many; r++) {
+      const last = lip + st.table + st.length + 14;
+      for (const r of drawn()) {
         const o = r * FIELDS; if (!(cloud[o + 3] > 0)) continue;
         const good = group(o) === 'good', t = cloud[o] < 0 ? 5 : cloud[o + 1], n = Math.ceil(t / 0.05) + 1, tr = sim.trace(launch(s, cloud[o + 3], cloud[o + 8], cloud[o + 9], cloud[o + 7]), 5, n);
         let d = ''; for (let i = 0; i < n; i++) { let px = tr[i * 2], py = tr[i * 2 + 1]; if (cloud[o] >= 0 && px > cloud[o]) { px = cloud[o]; py = heightAt(px); } if (lip + px > last + 4) break; d += (i ? 'L' : 'M') + X(lip + px) + ' ' + Yy(s.lipY + py); }
@@ -470,7 +494,7 @@ svg.addEventListener('pointermove', e => {
   if (step === 'slope') { slopeTip(p); return; }
   if (step !== 'ride') return;
   const m = p[0] / sc.k + sc.x0 - shape.lip; let best = 1.5, was = pick; pick = -1;
-  for (let r = 0; r < Math.min(160, cloud.length / FIELDS); r++) { const d = Math.abs(cloud[r * FIELDS] - m); if (cloud[r * FIELDS] >= 0 && d < best) { best = d; pick = r; } }
+  for (const r of drawn()) { const d = Math.abs(cloud[r * FIELDS] - m); if (cloud[r * FIELDS] >= 0 && d < best) { best = d; pick = r; } }
   if (pick !== was) { const o = pick * FIELDS; tip(pick < 0 ? '' : `This rider: ${kmh(cloud[o + 3])} km/h at the lip, lands ${num(cloud[o])} m out, impact like a ${num(cloud[o + 2])} m drop`); drawSide(); }
 });
 svg.addEventListener('pointerleave', () => { if (!grab && (step === 'jump' || step === 'slope')) { picked = -1; tip(''); drawSide(); }
@@ -502,7 +526,7 @@ function refresh(n = 5000) {
 function keys() {
   const key = a => a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
   const hills = [['#facd5a', '10–18°'], ['#ee803c', '18–25°'], ['#c9330f', 'over 25°']];
-  $('keys').innerHTML = key({ map: [...(look.steep ? hills : []), ...(look.base === 'relief' ? [['#3a5c4e', 'trees or buildings']] : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ['#3a2a57', 'ground'], ...hills], ride: [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`], ['#2f2147', 'good landing'], ['#c9330f', 'short, hard or too far']] }[step]) + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
+  $('keys').innerHTML = key({ map: [...(look.steep ? hills : []), ...(look.base === 'relief' ? [['#3a5c4e', 'trees or buildings']] : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ['#3a2a57', 'ground'], ...hills], ride: [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`], ['#2f2147', 'good landing'], ...(look.good ? [] : [['#c9330f', 'short, hard or too far']])] }[step]) + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
 }
 function go(name, push = true) {
   step = STEPS[name] ? name : 'map'; drawing = 0; pick = -1; tip('');
@@ -510,7 +534,7 @@ function go(name, push = true) {
   document.querySelectorAll('[data-s]').forEach(e => { e.hidden = e.dataset.s !== step; });
   document.querySelectorAll('#nav button').forEach(b => b.dataset.g === step ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
   cv.hidden = step !== 'map'; $('zoom').hidden = step === 'slope'; $('zoom').classList.toggle('flat', step !== 'map'); picked = -1; $('side').toggleAttribute('hidden', step === 'map');
-  $('looks').hidden = step !== 'map'; keys();
+  $('looks').hidden = step !== 'map'; $('filter').hidden = step !== 'ride'; keys();
   if (push && location.hash.slice(1) !== step) { try { history.pushState(null, '', '#' + step); } catch {} }
   if (shape) { paint(); try { localStorage.setItem('jumpplan1', JSON.stringify(pack())); } catch {} window.claude?.hot?.snapshot?.(pack); }
 }
@@ -535,7 +559,7 @@ function setup() {
   $('whole').onclick = () => { const x = (st.a[0] + st.b[0]) / 2, y = (st.a[1] + st.b[1]) / 2, r = SIZE / 2; fitTo(x - r, y - r, x + r, y + r); view.k = Math.max(cv.clientWidth, cv.clientHeight) / SIZE; view.x = cv.clientWidth / 2 - x * view.k; view.y = cv.clientHeight / 2 - y * view.k; drawMap(); };
   $('sample').onclick = () => { remember(); drawing = 0; Object.assign(st, structuredClone(EXAMPLE)); readLine(); placeJump(); refresh(); fitLine(); drawMap(); };
   const nearer = f => { if (step === 'map') return zoomAt(f); if (zoom.all) { if (f > 1) zoom.all = false; return drawSide(); } if (f < 1 && zoom.k === 1) { zoom.all = true; return drawSide(); } zoom.k = clamp(zoom.k * f, 1, 6); if (picked >= 0) zoom.mid = 0.5; zoom.mid = clamp(zoom.mid, 0.5 / zoom.k, 1 - 0.5 / zoom.k); drawSide(); };
-  for (const b of ['map', 'photo', 'relief']) $('b-' + b).onclick = () => setLook({ base: b }); $('b-steep').onclick = () => setLook({ steep: !look.steep }); setLook({});
+  for (const b of ['map', 'photo', 'relief']) $('b-' + b).onclick = () => setLook({ base: b }); $('b-steep').onclick = () => setLook({ steep: !look.steep }); $('b-good').onclick = () => { tip(''); setLook({ good: !look.good }); }; setLook({});
   $('zin').onclick = () => nearer(1.5); $('zout').onclick = () => nearer(1 / 1.5); $('zfit').onclick = () => { if (step === 'map') { fitLine(); drawMap(); } else { zoom.all = false; zoom.k = 1; zoom.mid = 0.5; drawSide(); } };
   $('level').onclick = () => { remember(); st.preset = ''; const a = deg(shape.fall); st.knuckle = +levelKnuckle(st).toFixed(2); put('land', a); refresh(); };
   $('fit').onclick = () => { remember(); const d = findDrop(st); st.drop = d.drop; refresh(); if (Math.abs(d.miss) > 1) tip(d.miss < 0 ? 'Too slow even from Start. Move Start higher up, or the jump further down.' : 'Too fast even with the shortest in-run. Move the jump or make it bigger.'); };
