@@ -1,0 +1,8 @@
+/// Snowboard jump flight simulator. Compiles to a WebAssembly module with no host imports.
+Package {
+    name: "flight"
+    version: "0.1.0"
+    entry: "flight.root"
+    caps: []
+    ffi: Ffi { symbols: ["flight_*", "jump_*"] }
+}

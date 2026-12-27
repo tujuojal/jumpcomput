@@ -1,0 +1,89 @@
+namespace flight
+
+fn near(a: f64, b: f64, tol: f64) -> bool { (a - b).abs() <= tol }
+
+fn plane(start: f64, slope: f64) -> Vec<f64> {
+    let g: Vec<f64> = []
+    for i in 0..400 { g.push(start + slope * i.to_f64()) }
+    g
+}
+
+test "without drag the flight matches the exact parabola" {
+    let g = plane(-1.0, 0.0)
+    let .Some(hit) = fly(g, 1.0, Launch { vx: 14.0, vy: 5.0, wind: 0.0, drag: 0.0 }) else { assert false; return }
+    let t = (5.0 + std.f64.sqrt(25.0 + 2.0 * GRAVITY)) / GRAVITY
+    assert near(hit.time, t, 0.0001)
+    assert near(hit.x, 14.0 * t, 0.001)
+    // Falling from the apex: 1 m drop plus vy^2 / 2g.
+    assert near(hit.fall_height, 1.0 + 25.0 / (2.0 * GRAVITY), 0.001)
+}
+
+test "a slope parallel to the flight at touchdown gives almost no impact" {
+    // Straight down a 45 degree plane at the angle of the plane: only gravity adds normal speed.
+    let g = plane(-0.01, -1.0)
+    let .Some(hit) = fly(g, 1.0, Launch { vx: 10.0, vy: -10.0, wind: 0.0, drag: 0.0 }) else { assert false; return }
+    assert near(hit.fall_height, 0.005, 0.0005)
+}
+
+test "drag shortens the jump and a tailwind lengthens it" {
+    let g = plane(-1.0, -0.4)
+    let .Some(free) = fly(g, 1.0, Launch { vx: 14.0, vy: 5.0, wind: 0.0, drag: 0.0 }) else { assert false; return }
+    let .Some(slow) = fly(g, 1.0, Launch { vx: 14.0, vy: 5.0, wind: 0.0, drag: 0.005 }) else { assert false; return }
+    let .Some(tail) = fly(g, 1.0, Launch { vx: 14.0, vy: 5.0, wind: 5.0, drag: 0.005 }) else { assert false; return }
+    assert slow.x < free.x
+    assert tail.x > slow.x
+}
+
+test "flying past the end of the map is not a landing" {
+    let g: [f64; 3] = [-50.0, -50.0, -50.0]
+    assert fly(g, 1.0, Launch { vx: 20.0, vy: 5.0, wind: 0.0, drag: 0.0 }) is .None
+}
+
+test "without friction or drag the inrun turns all height into speed" {
+    let run: Vec<f64> = []
+    for i in 0..=100 { run.push(-0.3 * i.to_f64()) }
+    assert near(ride(run, 1.0, 3.0, 0.0, 0.0, 0.0).speed, std.f64.sqrt(9.0 + 2.0 * GRAVITY * 30.0), 0.000001)
+}
+
+test "friction on an even slope matches the exact energy loss" {
+    let run: Vec<f64> = []
+    for i in 0..=100 { run.push(-0.3 * i.to_f64()) }
+    // Friction work per unit mass is mu * g * horizontal distance.
+    assert near(ride(run, 1.0, 0.0, 0.05, 0.0, 0.0).speed, std.f64.sqrt(2.0 * GRAVITY * (30.0 - 5.0)), 0.000001)
+}
+
+test "a rider stops where the hill is flatter than the friction" {
+    let run: Vec<f64> = []
+    for i in 0..=100 { run.push(-0.02 * i.to_f64()) }
+    assert ride(run, 1.0, 1.0, 0.05, 0.0, 0.0).speed == 0.0
+}
+
+test "a takeoff curve presses the rider down by v squared over r" {
+    let run: Vec<f64> = []
+    for i in 0..=20 { let x = 0.1 * i.to_f64(); run.push(20.0 - std.f64.sqrt(400.0 - x * x)) }
+    assert near(ride(run, 0.1, 10.0, 0.0, 0.0, 0.0).load, 1.0 + 100.0 / 20.0 / GRAVITY, 0.02)
+}
+
+test "a tailwind as fast as the rider removes all drag on level snow" {
+    let run: Vec<f64> = []
+    for _ in 0..=400 { run.push(0.0) }
+    assert near(ride(run, 0.25, 8.0, 0.0, 0.01, 8.0).speed, 8.0, 0.000001)
+}
+
+test "a headwind on level snow matches the exact solution" {
+    let run: Vec<f64> = []
+    for _ in 0..=400 { run.push(0.0) }
+    let v = ride(run, 0.25, 12.0, 0.0, 0.004, -5.0).speed
+    // v dv/ds = -k (v + u)^2 integrates to ln(v + u) + u / (v + u) = constant - k s.
+    let gone = std.f64.ln(17.0 / (v + 5.0)) + 5.0 / 17.0 - 5.0 / (v + 5.0)
+    assert near(gone, 0.004 * 100.0, 0.001)
+}
+
+test "pop is at right angles to the lip and rises to its height on flat ground" {
+    let flat = takeoff(0.0, 0.0, 0.2, 0.0, 0.0)
+    assert near(flat.vy * flat.vy / (2.0 * GRAVITY), 0.2, 0.000001)
+    let l = takeoff(12.0, 0.25, 0.2, 0.0, 0.0)
+    let len = std.f64.sqrt(1.0 + 0.25 * 0.25)
+    assert near((l.vx + 0.25 * l.vy) / len, 12.0, 0.000001)
+    assert near((l.vy - 0.25 * l.vx) / len, std.f64.sqrt(2.0 * GRAVITY * 0.2), 0.000001)
+}
