@@ -19,7 +19,7 @@ const STEPS = {
 const FACTORS = [['Snow friction', '', 3], ['Speed at the start', 'm/s', 1], ['Air drag', 'per metre', 4], ['Pop height', 'cm', 100], ['Wind along the line', 'm/s, + is tailwind', 1]];
 const GROUPS = [['good', 'Good landing', 'var(--ok)'], ['hard', 'On the landing, but too hard', 'var(--hot)'], ['short', 'Short, on the table', 'var(--hot)'], ['long', 'Too far, past the landing', 'var(--hot)'], ['stuck', 'Too slow to reach the lip', 'var(--soft)']];
 
-let st = structuredClone(START), step = 'map', undo = [], hill, blurred, trees, relief, sim, prof, shape, cloud, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
+let st = structuredClone(START), step = 'map', undo = [], hill, blurred, trees, relief, slopes, sim, prof, shape, cloud, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
 const kmh = v => Math.round(v * 3.6), deg = m => Math.atan(m) * 180 / Math.PI, tan = d => Math.tan(d * Math.PI / 180);
 const num = (v, d = 1) => v.toFixed(d), whole = v => Math.round(v).toLocaleString('en');
 
@@ -84,8 +84,8 @@ function sample(f, x, y) {
   return (f[k] * (1 - u) + f[k + 1] * u) * (1 - v) + (f[k + SIZE] * (1 - u) + f[k + SIZE + 1] * u) * v;
 }
 function drawRelief() {
-  const c = document.createElement('canvas'); c.width = c.height = SIZE;
-  const g = c.getContext('2d'), im = g.createImageData(SIZE, SIZE), p = im.data;
+  const make = () => { const c = document.createElement('canvas'); c.width = c.height = SIZE; return c; }, c = make(), steepness = make();
+  const g = c.getContext('2d'), im = g.createImageData(SIZE, SIZE), p = im.data, im2 = g.createImageData(SIZE, SIZE), q = im2.data;
   for (let y = 0, k = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++, k++) {
     const gx = (hill[y * SIZE + Math.min(x + 1, SIZE - 1)] - hill[y * SIZE + Math.max(x - 1, 0)]) / (2 * MPP);
     const gy = (hill[Math.min(y + 1, SIZE - 1) * SIZE + x] - hill[Math.max(y - 1, 0) * SIZE + x]) / (2 * MPP);
@@ -93,14 +93,13 @@ function drawRelief() {
     let c3 = [92 + 163 * light, 70 + 182 * light, 128 + 127 * light];
     const e = k * 4, bx = (blurred[y * SIZE + Math.min(x + 3, SIZE - 1)] - blurred[y * SIZE + Math.max(x - 3, 0)]) / (6 * MPP), by = (blurred[Math.min(y + 3, SIZE - 1) * SIZE + x] - blurred[Math.max(y - 3, 0) * SIZE + x]) / (6 * MPP);
     const s = deg(Math.hypot(bx, by)), wood = clamp((trees[k] - 2) / 5, 0, 0.75);
-    const tint = s > 25 ? [201, 51, 15] : s > 18 ? [238, 128, 60] : s > 10 ? [250, 205, 90] : null;
-    if (tint) c3 = c3.map((v, i) => v + (tint[i] * (0.5 + 0.62 * light) - v) * 0.85);
+    q[e] = s > 25 ? 201 : s > 18 ? 238 : 250; q[e + 1] = s > 25 ? 51 : s > 18 ? 128 : 205; q[e + 2] = s > 25 ? 15 : s > 18 ? 60 : 90; q[e + 3] = s > 10 ? 255 : 0;
     c3 = c3.map((v, i) => v + ([58, 92, 78][i] - v) * wood);
     if (Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + SIZE, SIZE * SIZE - 1)] / 10) || Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + 1, SIZE * SIZE - 1)] / 10)) c3 = c3.map(v => v * 0.86);
     p[e] = c3[0]; p[e + 1] = c3[1]; p[e + 2] = c3[2]; p[e + 3] = 255;
   }
-  g.putImageData(im, 0, 0);
-  return c;
+  g.putImageData(im, 0, 0); steepness.getContext('2d').putImageData(im2, 0, 0);
+  return [c, steepness];
 }
 
 // ---- Geometry: heights every DX metres along the line, relative to the start ----
@@ -281,14 +280,38 @@ function fitTo(x0, y0, x1, y1) {
   view.k = Math.min(w / (x1 - x0), h / (y1 - y0)); view.x = w / 2 - (x0 + x1) / 2 * view.k; view.y = h / 2 - (y0 + y1) / 2 * view.k;
 }
 function fitLine() { const p = 45; fitTo(Math.min(st.a[0], st.b[0]) - p, Math.min(st.a[1], st.b[1]) - p, Math.max(st.a[0], st.b[0]) + p, Math.max(st.a[1], st.b[1]) + p); }
+// Backgrounds: images of the same square as the heights, first a small overview, then sharper tiles where they are in view.
+const look = { base: 'map', steep: false }, images = new Map();
+try { const l = JSON.parse(localStorage.getItem('jumplook1')); if (['map', 'photo', 'relief'].includes(l?.base)) Object.assign(look, { base: l.base, steep: !!l.steep }); } catch {}
+function picture(name) {
+  if (!images.has(name)) { const im = new Image(); im.onload = () => { if (step === 'map' && relief) drawMap(); }; im.src = `map/${name}.webp`; images.set(name, im); }
+  const im = images.get(name); return im.complete && im.naturalWidth ? im : null;
+}
+function drawTiles(g, w, h, scale) { // scale: screen pixels per height pixel
+  const put = (name, x, y, size) => {
+    const l = Math.round((view.x + x * view.k) * devicePixelRatio) / devicePixelRatio, t = Math.round((view.y + y * view.k) * devicePixelRatio) / devicePixelRatio; // whole pixels, so no seams
+    const r = Math.round((view.x + (x + size) * view.k) * devicePixelRatio) / devicePixelRatio, b = Math.round((view.y + (y + size) * view.k) * devicePixelRatio) / devicePixelRatio;
+    if (r < 0 || b < 0 || l > w || t > h) return;
+    const im = picture(name); if (im) g.drawImage(im, l, t, r - l, b - t);
+  };
+  put(look.base, 0, 0, SIZE);
+  for (const v of HILL.tiles[look.base]) if (scale > v.over) for (let i = 0; i < v.n; i++) for (let j = 0; j < v.n; j++) put(`${v.name}-${i}-${j}`, v.at + i * v.size, v.at + j * v.size, v.size);
+}
+function setLook(change) {
+  Object.assign(look, change); try { localStorage.setItem('jumplook1', JSON.stringify(look)); } catch {}
+  for (const b of ['map', 'photo', 'relief']) $('b-' + b).setAttribute('aria-pressed', look.base === b); $('b-steep').setAttribute('aria-pressed', look.steep);
+  if (step === 'map' && relief) { drawMap(); keys(); }
+}
 function drawMap() {
   const w = cv.clientWidth, h = cv.clientHeight, d = devicePixelRatio || 1; if (!w) return;
   if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
   view.k = clamp(view.k, Math.max(w, h) / SIZE, 14); view.x = clamp(view.x, w - SIZE * view.k, 0); view.y = clamp(view.y, h - SIZE * view.k, 0);
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.imageSmoothingQuality = 'high';
   g.drawImage(relief, view.x, view.y, SIZE * view.k, SIZE * view.k);
+  if (look.base !== 'relief') drawTiles(g, w, h, view.k * d);
+  if (look.steep) { g.globalAlpha = { map: 0.7, photo: 0.45, relief: 0.6 }[look.base]; g.globalCompositeOperation = look.base === 'map' ? 'multiply' : 'source-over'; g.drawImage(slopes, view.x, view.y, SIZE * view.k, SIZE * view.k); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
   const text = (s, x, y, big) => { g.font = `600 ${big ? 17 : 15}px Barlow, sans-serif`; g.lineWidth = 4; g.strokeStyle = '#fff'; g.lineJoin = 'round'; g.strokeText(s, x, y); g.fillStyle = '#20152f'; g.fillText(s, x, y); };
-  for (const [name, at] of HILL.marks) { const [x, y] = toPx(at); g.fillStyle = '#20152f'; g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 5); g.lineTo(x - 7, y + 5); g.fill(); text(name, x + 11, y + 5); }
+  if (look.base === 'relief') for (const [name, at] of HILL.marks) { const [x, y] = toPx(at); g.fillStyle = '#20152f'; g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 5); g.lineTo(x - 7, y + 5); g.fill(); text(name, x + 11, y + 5); }
   const a = toPx(st.a), b = toPx(st.b);
   if (drawing !== 1) {
     const along = m => { const t = m / prof.len; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
@@ -302,7 +325,7 @@ function drawMap() {
     lab(far || drawing === 2 ? 'Start' : 'Start and drop-in', a, -flip); if (drawing !== 2) { lab('Finish', b, flip); mid('Jump', along(st.lip + st.table / 2), flip); }
   }
   const m = [1000, 500, 200, 100, 50, 20].find(v => v / MPP * view.k < w / 4) || 20, L = m / MPP * view.k;
-  g.fillStyle = '#20152f'; g.fillRect(w - 70 - L, h - 18, L, 4); text(m + ' m', w - 62, h - 11);
+  g.fillStyle = '#fff'; g.fillRect(w - 72 - L, h - 20, L + 4, 8); g.fillStyle = '#20152f'; g.fillRect(w - 70 - L, h - 18, L, 4); text(m + ' m', w - 62, h - 11);
 }
 const pts = new Map(); let hold = null, moved = 0, pinch = 0;
 const xy = (e, el) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -476,15 +499,18 @@ function refresh(n = 5000) {
   compute(n); show();
   if (n === 5000) { try { localStorage.setItem('jumpplan1', JSON.stringify(pack())); } catch {} window.claude?.hot?.snapshot?.(pack); }
 }
+function keys() {
+  const key = a => a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+  const hills = [['#facd5a', '10–18°'], ['#ee803c', '18–25°'], ['#c9330f', 'over 25°']];
+  $('keys').innerHTML = key({ map: [...(look.steep ? hills : []), ...(look.base === 'relief' ? [['#3a5c4e', 'trees or buildings']] : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ['#3a2a57', 'ground'], ...hills], ride: [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`], ['#2f2147', 'good landing'], ['#c9330f', 'short, hard or too far']] }[step]) + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
+}
 function go(name, push = true) {
   step = STEPS[name] ? name : 'map'; drawing = 0; pick = -1; tip('');
   $('ttl').textContent = STEPS[step][1]; $('sub').textContent = STEPS[step][2];
   document.querySelectorAll('[data-s]').forEach(e => { e.hidden = e.dataset.s !== step; });
   document.querySelectorAll('#nav button').forEach(b => b.dataset.g === step ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
   cv.hidden = step !== 'map'; $('zoom').hidden = step === 'slope'; $('zoom').classList.toggle('flat', step !== 'map'); picked = -1; $('side').toggleAttribute('hidden', step === 'map');
-  const key = a => a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
-  const hills = [['#facd5a', '10–18°'], ['#ee803c', '18–25°'], ['#c9330f', 'over 25°']];
-  $('keys').innerHTML = key({ map: [...hills, ['#3a5c4e', 'trees or buildings']], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ['#3a2a57', 'ground'], ...hills], ride: [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`], ['#2f2147', 'good landing'], ['#c9330f', 'short, hard or too far']] }[step]) + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
+  $('looks').hidden = step !== 'map'; keys();
   if (push && location.hash.slice(1) !== step) { try { history.pushState(null, '', '#' + step); } catch {} }
   if (shape) { paint(); try { localStorage.setItem('jumpplan1', JSON.stringify(pack())); } catch {} window.claude?.hot?.snapshot?.(pack); }
 }
@@ -509,6 +535,7 @@ function setup() {
   $('whole').onclick = () => { const x = (st.a[0] + st.b[0]) / 2, y = (st.a[1] + st.b[1]) / 2, r = SIZE / 2; fitTo(x - r, y - r, x + r, y + r); view.k = Math.max(cv.clientWidth, cv.clientHeight) / SIZE; view.x = cv.clientWidth / 2 - x * view.k; view.y = cv.clientHeight / 2 - y * view.k; drawMap(); };
   $('sample').onclick = () => { remember(); drawing = 0; Object.assign(st, structuredClone(EXAMPLE)); readLine(); placeJump(); refresh(); fitLine(); drawMap(); };
   const nearer = f => { if (step === 'map') return zoomAt(f); if (zoom.all) { if (f > 1) zoom.all = false; return drawSide(); } if (f < 1 && zoom.k === 1) { zoom.all = true; return drawSide(); } zoom.k = clamp(zoom.k * f, 1, 6); if (picked >= 0) zoom.mid = 0.5; zoom.mid = clamp(zoom.mid, 0.5 / zoom.k, 1 - 0.5 / zoom.k); drawSide(); };
+  for (const b of ['map', 'photo', 'relief']) $('b-' + b).onclick = () => setLook({ base: b }); $('b-steep').onclick = () => setLook({ steep: !look.steep }); setLook({});
   $('zin').onclick = () => nearer(1.5); $('zout').onclick = () => nearer(1 / 1.5); $('zfit').onclick = () => { if (step === 'map') { fitLine(); drawMap(); } else { zoom.all = false; zoom.k = 1; zoom.mid = 0.5; drawSide(); } };
   $('level').onclick = () => { remember(); st.preset = ''; const a = deg(shape.fall); st.knuckle = +levelKnuckle(st).toFixed(2); put('land', a); refresh(); };
   $('fit').onclick = () => { remember(); const d = findDrop(st); st.drop = d.drop; refresh(); if (Math.abs(d.miss) > 1) tip(d.miss < 0 ? 'Too slow even from Start. Move Start higher up, or the jump further down.' : 'Too fast even with the shortest in-run. Move the jump or make it bigger.'); };
@@ -542,7 +569,7 @@ async function start(kept) {
   const old = valid(kept?.st); if (old) st = kept.st;
   try {
     [sim, hill] = await Promise.all([loadSim(), loadHill()]);
-    trees = boxBlur(await loadTrees(), 1); const blur = Math.round(6 / MPP); blurred = boxBlur(boxBlur(hill, blur), blur); relief = drawRelief();
+    trees = boxBlur(await loadTrees(), 1); const blur = Math.round(6 / MPP); blurred = boxBlur(boxBlur(hill, blur), blur); [relief, slopes] = drawRelief();
     readLine(); if (!old || first || moved) placeJump(); fillAsm(); compute();
     go(location.hash.slice(1) || kept?.step || 'map', false); fitLine(); show();
     const ro = new ResizeObserver(() => paint()); ro.observe($('stage'));

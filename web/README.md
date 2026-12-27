@@ -4,5 +4,6 @@ A clickable mockup: pick a line, read the slope, shape the jump, send riders. Se
 
 - `app.js`: the page's logic. `flight.js`: the simulator from `../sim`.
 - `hill.js`: the hill: name, landmarks, example line, 1000 × 1000 bare-ground heights 2 m apart (gzipped differences in 2 cm steps) and tree heights. Ground: National Land Survey of Finland, Elevation model 2 m, CC BY 4.0, fetched December 2026. Trees: Mapzen terrain tiles on AWS minus that ground and a constant 15.1 m height offset.
+- `map/`: topographic map (0.5 m per pixel, 0.25 m for the middle 1 km) and aerial photo (0.5 m) of the same square. Source: National Land Survey of Finland, layers `maastokartta` and `ortokuva` in ETRS-TM35FIN, CC BY 4.0, fetched December 2026.
 
 The rider ranges are assumptions, and the survey ground is without snow. Do not build a real jump from this.
