@@ -1,7 +1,7 @@
 {
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const DX = 0.25, BASE = 0.5, FIELDS = 10, HILL = LEVI.size, MPP = LEVI.metres;
-const EXAMPLE = { a: [831.2, 334.5], b: [868.1, 278.3] };
+const DX = 0.25, BASE = 0.5, FIELDS = 10, SIZE = HILL.size, MPP = HILL.metres;
+const EXAMPLE = HILL.example;
 // rise: knuckle height compared with the lip. fall: the hardest typical landing when looking for the least snow.
 const PRESETS = {
   Small: { height: 1.1, angle: 8, straight: 0.5, back: 0.5, step: 0.3, table: 4, rise: -0.3, round: 2, length: 10, aim: 40, fall: 0.6, runout: 6, width: 5 },
@@ -9,7 +9,7 @@ const PRESETS = {
   Large: { height: 6.4, angle: 30, straight: 0.5, back: 1, step: 0.8, table: 12, rise: 0.2, round: 4, length: 24, aim: 25, fall: 1.4, runout: 14, width: 10 },
 };
 const START = { ...EXAMPLE, lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, width: 8,
-  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], version: 4 };
+  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: HILL.name, preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], version: 4 };
 const STEPS = {
   map: ['Pick the spot', 'Pick a line down the hill', 'Start is the highest place riders could drop in. Finish is where they have slowed down again after landing.'],
   slope: ['Read the slope', 'See how steep it is', 'The hill along your line at true scale. The colour of the ground shows the steepness.'],
@@ -46,11 +46,11 @@ async function loadSim() {
 
 // ---- Terrain ----
 async function loadHill() {
-  const z = Uint8Array.from(atob(LEVI.data), c => c.charCodeAt(0));
+  const z = Uint8Array.from(atob(HILL.data), c => c.charCodeAt(0));
   const raw = new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  const n = HILL * HILL, h = new Float32Array(n);
+  const n = SIZE * SIZE, h = new Float32Array(n);
   let first = 0;
-  for (let y = 0, i = 0; y < HILL; y++) for (let x = 0, v = 0; x < HILL; x++, i++) {
+  for (let y = 0, i = 0; y < SIZE; y++) for (let x = 0, v = 0; x < SIZE; x++, i++) {
     const d = (raw[i] | raw[i + n] << 8) << 16 >> 16;
     if (x) v += d; else v = first += d;
     h[i] = v / 20;
@@ -59,37 +59,37 @@ async function loadHill() {
 }
 function boxBlur(src, r) {
   let a = src;
-  for (const [s, t] of [[1, HILL], [HILL, 1]]) {
+  for (const [s, t] of [[1, SIZE], [SIZE, 1]]) {
     const o = new Float32Array(a.length);
-    for (let l = 0; l < HILL; l++) {
-      const at = k => a[l * t + clamp(k, 0, HILL - 1) * s];
+    for (let l = 0; l < SIZE; l++) {
+      const at = k => a[l * t + clamp(k, 0, SIZE - 1) * s];
       let sum = 0;
       for (let k = -r; k <= r; k++) sum += at(k);
-      for (let k = 0; k < HILL; k++) { o[l * t + k * s] = sum / (2 * r + 1); sum += at(k + r + 1) - at(k - r); }
+      for (let k = 0; k < SIZE; k++) { o[l * t + k * s] = sum / (2 * r + 1); sum += at(k + r + 1) - at(k - r); }
     }
     a = o;
   }
   return a;
 }
 function sample(f, x, y) {
-  x = clamp(x, 0, HILL - 1.001); y = clamp(y, 0, HILL - 1.001);
-  const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, k = j * HILL + i;
-  return (f[k] * (1 - u) + f[k + 1] * u) * (1 - v) + (f[k + HILL] * (1 - u) + f[k + HILL + 1] * u) * v;
+  x = clamp(x, 0, SIZE - 1.001); y = clamp(y, 0, SIZE - 1.001);
+  const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, k = j * SIZE + i;
+  return (f[k] * (1 - u) + f[k + 1] * u) * (1 - v) + (f[k + SIZE] * (1 - u) + f[k + SIZE + 1] * u) * v;
 }
 function drawRelief() {
-  const c = document.createElement('canvas'); c.width = c.height = HILL;
-  const g = c.getContext('2d'), im = g.createImageData(HILL, HILL), p = im.data;
-  for (let y = 0, k = 0; y < HILL; y++) for (let x = 0; x < HILL; x++, k++) {
-    const gx = (hill[y * HILL + Math.min(x + 1, HILL - 1)] - hill[y * HILL + Math.max(x - 1, 0)]) / (2 * MPP);
-    const gy = (hill[Math.min(y + 1, HILL - 1) * HILL + x] - hill[Math.max(y - 1, 0) * HILL + x]) / (2 * MPP);
+  const c = document.createElement('canvas'); c.width = c.height = SIZE;
+  const g = c.getContext('2d'), im = g.createImageData(SIZE, SIZE), p = im.data;
+  for (let y = 0, k = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++, k++) {
+    const gx = (hill[y * SIZE + Math.min(x + 1, SIZE - 1)] - hill[y * SIZE + Math.max(x - 1, 0)]) / (2 * MPP);
+    const gy = (hill[Math.min(y + 1, SIZE - 1) * SIZE + x] - hill[Math.max(y - 1, 0) * SIZE + x]) / (2 * MPP);
     const light = clamp((0.62 + (gx * 1.5 + gy * 1.5) * 0.75) / Math.hypot(1, 1.5 * gx, 1.5 * gy), 0, 1);
     let c3 = [92 + 163 * light, 70 + 182 * light, 128 + 127 * light];
-    const e = k * 4, bx = (blurred[y * HILL + Math.min(x + 3, HILL - 1)] - blurred[y * HILL + Math.max(x - 3, 0)]) / (6 * MPP), by = (blurred[Math.min(y + 3, HILL - 1) * HILL + x] - blurred[Math.max(y - 3, 0) * HILL + x]) / (6 * MPP);
+    const e = k * 4, bx = (blurred[y * SIZE + Math.min(x + 3, SIZE - 1)] - blurred[y * SIZE + Math.max(x - 3, 0)]) / (6 * MPP), by = (blurred[Math.min(y + 3, SIZE - 1) * SIZE + x] - blurred[Math.max(y - 3, 0) * SIZE + x]) / (6 * MPP);
     const s = deg(Math.hypot(bx, by)), wood = clamp((rough[k] - 0.3) * 1.6, 0, 0.75);
     const tint = s > 25 ? [201, 51, 15] : s > 18 ? [238, 128, 60] : s > 10 ? [250, 205, 90] : null;
     if (tint) c3 = c3.map((v, i) => v + (tint[i] * (0.5 + 0.62 * light) - v) * 0.85);
     c3 = c3.map((v, i) => v + ([58, 92, 78][i] - v) * wood);
-    if (Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + HILL, HILL * HILL - 1)] / 10) || Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + 1, HILL * HILL - 1)] / 10)) c3 = c3.map(v => v * 0.86);
+    if (Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + SIZE, SIZE * SIZE - 1)] / 10) || Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + 1, SIZE * SIZE - 1)] / 10)) c3 = c3.map(v => v * 0.86);
     p[e] = c3[0]; p[e + 1] = c3[1]; p[e + 2] = c3[2]; p[e + 3] = 255;
   }
   g.putImageData(im, 0, 0);
@@ -245,7 +245,7 @@ function show() {
   const trees = prof.rough > 0.45 ? [['Rough ground, trees or buildings along this line. Heights here are unreliable.']] : ['Smooth, open ground along the whole line.'];
   const fits = prof.len < room(st) + 14 ? [['Too short for this jump. Make the line longer.']] : [];
   $('mapinfo').innerHTML = li([`${whole(prof.len)} m long, ${whole(drop)} m drop`, `${num(deg(drop / prof.len), 0)}° on average`, ...trees, ...fits]);
-  $('slopeinfo').innerHTML = li([`${whole(drop)} m drop over ${whole(prof.len)} m`, `Steepest 10 m: ${num(hi, 0)}°`, `Flattest 10 m: ${num(lo, 0)}°`, ...(lo < 4 ? [['Nearly flat in places. Riders may stop there.']] : []), ...trees, 'Height points are about 3.6 m apart, so smaller bumps don’t show.']);
+  $('slopeinfo').innerHTML = li([`${whole(drop)} m drop over ${whole(prof.len)} m`, `Steepest 10 m: ${num(hi, 0)}°`, `Flattest 10 m: ${num(lo, 0)}°`, ...(lo < 4 ? [['Nearly flat in places. Riders may stop there.']] : []), ...trees, `Height points are about ${num(MPP)} m apart, so smaller bumps don’t show.`]);
   const load = s.nominal[4], warn = [];
   if (prof.len < s.lip + st.table + st.length + st.runout / 2) warn.push(['This jump does not fit on the line. Make the line longer or the jump smaller.']);
   if (stops) warn.push(['Riders stop before the lip. Use a longer in-run or make the lip lower.']);
@@ -277,11 +277,11 @@ function fitLine() { const p = 45; fitTo(Math.min(st.a[0], st.b[0]) - p, Math.mi
 function drawMap() {
   const w = cv.clientWidth, h = cv.clientHeight, d = devicePixelRatio || 1; if (!w) return;
   if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
-  view.k = clamp(view.k, Math.max(w, h) / HILL, 14); view.x = clamp(view.x, w - HILL * view.k, 0); view.y = clamp(view.y, h - HILL * view.k, 0);
+  view.k = clamp(view.k, Math.max(w, h) / SIZE, 14); view.x = clamp(view.x, w - SIZE * view.k, 0); view.y = clamp(view.y, h - SIZE * view.k, 0);
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.imageSmoothingQuality = 'high';
-  g.drawImage(relief, view.x, view.y, HILL * view.k, HILL * view.k);
+  g.drawImage(relief, view.x, view.y, SIZE * view.k, SIZE * view.k);
   const text = (s, x, y, big) => { g.font = `600 ${big ? 17 : 15}px Barlow, sans-serif`; g.lineWidth = 4; g.strokeStyle = '#fff'; g.lineJoin = 'round'; g.strokeText(s, x, y); g.fillStyle = '#20152f'; g.fillText(s, x, y); };
-  const top = toPx([713, 598]); g.fillStyle = '#20152f'; g.beginPath(); g.moveTo(top[0], top[1] - 7); g.lineTo(top[0] + 7, top[1] + 5); g.lineTo(top[0] - 7, top[1] + 5); g.fill(); text('Levi summit', top[0] + 11, top[1] + 5);
+  for (const [name, at] of HILL.marks) { const [x, y] = toPx(at); g.fillStyle = '#20152f'; g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 5); g.lineTo(x - 7, y + 5); g.fill(); text(name, x + 11, y + 5); }
   const a = toPx(st.a), b = toPx(st.b);
   if (drawing !== 1) {
     const along = m => { const t = m / prof.len; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
@@ -299,7 +299,7 @@ function drawMap() {
 }
 const pts = new Map(); let hold = null, moved = 0, pinch = 0;
 const xy = (e, el) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-function zoomAt(f, x = cv.clientWidth / 2, y = cv.clientHeight / 2) { const k = clamp(view.k * f, Math.max(cv.clientWidth, cv.clientHeight) / HILL, 14); view.x = x - (x - view.x) * k / view.k; view.y = y - (y - view.y) * k / view.k; view.k = k; drawMap(); }
+function zoomAt(f, x = cv.clientWidth / 2, y = cv.clientHeight / 2) { const k = clamp(view.k * f, Math.max(cv.clientWidth, cv.clientHeight) / SIZE, 14); view.x = x - (x - view.x) * k / view.k; view.y = y - (y - view.y) * k / view.k; view.k = k; drawMap(); }
 cv.addEventListener('pointerdown', e => {
   const p = xy(e, cv); pts.set(e.pointerId, p); cv.setPointerCapture(e.pointerId); moved = 0;
   const near = q => Math.hypot(toPx(q)[0] - p[0], toPx(q)[1] - p[1]) < 26;
@@ -314,7 +314,7 @@ cv.addEventListener('pointermove', e => {
   if (pts.size === 2) { const [q, r] = [...pts.values()], d = Math.hypot(q[0] - r[0], q[1] - r[1]); if (pinch) zoomAt(d / pinch, (q[0] + r[0]) / 2, (q[1] + r[1]) / 2); pinch = d; return; }
   if (hold === 'pan') { view.x += p[0] - o[0]; view.y += p[1] - o[1]; drawMap(); }
   else if (hold === 'drop') { const q = toMap(...p), v = [st.b[0] - st.a[0], st.b[1] - st.a[1]]; st.drop = clamp(((q[0] - st.a[0]) * v[0] + (q[1] - st.a[1]) * v[1]) / Math.hypot(...v) * MPP, 0, prof.len); refresh(300); tip(`In-run ${num(shape.lip - st.drop, 0)} m, ${kmh(shape.nominal[3])} km/h at the lip`); }
-  else if (hold) { const q = toMap(...p).map(v => clamp(v, 5, HILL - 6)), other = st[hold === 'a' ? 'b' : 'a']; if (Math.hypot(q[0] - other[0], q[1] - other[1]) * MPP < 50) return;
+  else if (hold) { const q = toMap(...p).map(v => clamp(v, 5, SIZE - 6)), other = st[hold === 'a' ? 'b' : 'a']; if (Math.hypot(q[0] - other[0], q[1] - other[1]) * MPP < 50) return;
     st[hold] = q; refresh(300); hold = st.a === q ? 'a' : 'b'; }
 });
 const up = e => {
@@ -322,7 +322,7 @@ const up = e => {
   if (hold === 'a' || hold === 'b') { placeJump(); refresh(); }
   else if (hold === 'drop') refresh();
   else if (drawing && moved < 8 && e.type === 'pointerup') {
-    const q = toMap(...xy(e, cv)).map(v => clamp(v, 5, HILL - 6));
+    const q = toMap(...xy(e, cv)).map(v => clamp(v, 5, SIZE - 6));
     if (drawing === 1) { remember(); st.a = q; drawing = 2; tip('Now tap where riders finish, further down.'); drawMap(); }
     else if (Math.hypot(q[0] - st.a[0], q[1] - st.a[1]) * MPP < 60) tip('Too close. A jump needs at least 60 m.');
     else { st.b = q; drawing = 0; tip(''); readLine(); placeJump(); refresh(); }
@@ -499,7 +499,7 @@ function setup() {
   $('asm').innerHTML = '<span></span><small>Typical</small><small>Varies by ±</small>' + FACTORS.map((f, i) => `<label for="m${i}">${f[0]}<small>${f[1]}</small></label><input id="m${i}" type="number" step="any" data-a="mean" data-i="${i}"><input id="d${i}" type="number" step="any" min="0" data-a="sd" data-i="${i}" aria-label="${f[0]}, variation">`).join('');
   document.querySelectorAll('#asm input').forEach(i => { i.onchange = () => { const v = parseFloat(i.value), k = +i.dataset.i; if (!Number.isFinite(v)) { fillAsm(); return; } remember(); st[i.dataset.a][k] = (i.dataset.a === 'sd' || k < 4 ? Math.max(0, v) : v) / (k === 3 ? 100 : 1); fillAsm(); refresh(); }; });
   $('draw').onclick = () => { drawing = 1; tip('Tap where riders start, high on the hill.'); drawMap(); };
-  $('whole').onclick = () => { fitTo(0, 0, HILL, HILL); drawMap(); };
+  $('whole').onclick = () => { const x = (st.a[0] + st.b[0]) / 2, y = (st.a[1] + st.b[1]) / 2, r = SIZE / 2; fitTo(x - r, y - r, x + r, y + r); view.k = Math.max(cv.clientWidth, cv.clientHeight) / SIZE; view.x = cv.clientWidth / 2 - x * view.k; view.y = cv.clientHeight / 2 - y * view.k; drawMap(); };
   $('sample').onclick = () => { remember(); drawing = 0; Object.assign(st, structuredClone(EXAMPLE)); readLine(); placeJump(); refresh(); fitLine(); drawMap(); };
   const nearer = f => { if (step === 'map') return zoomAt(f); if (zoom.all) { if (f > 1) zoom.all = false; return drawSide(); } if (f < 1 && zoom.k === 1) { zoom.all = true; return drawSide(); } zoom.k = clamp(zoom.k * f, 1, 6); if (picked >= 0) zoom.mid = 0.5; zoom.mid = clamp(zoom.mid, 0.5 / zoom.k, 1 - 0.5 / zoom.k); drawSide(); };
   $('zin').onclick = () => nearer(1.5); $('zout').onclick = () => nearer(1 / 1.5); $('zfit').onclick = () => { if (step === 'map') { fitLine(); drawMap(); } else { zoom.all = false; zoom.k = 1; zoom.mid = 0.5; drawSide(); } };
@@ -518,6 +518,7 @@ const valid = s => s && Object.keys(START).every(k => typeof s[k] === typeof STA
 async function start(kept) {
   setup();
   if (!kept?.st) try { kept = JSON.parse(localStorage.getItem('jumpplan1')); } catch {}
+  let moved = false;
   const saved = kept?.st, first = saved && !('knuckle' in saved);
   if (first) { const { a, b, snow, limit, mean, sd, preset } = saved; kept.st = { ...START, a, b, snow, limit, mean, sd, preset: PRESETS[preset] ? preset : 'Medium', version: 0 }; }
   if (saved && !first && !('drop' in saved)) kept.st = { ...saved, drop: 0 }; // older plans started at the top of the line
@@ -525,12 +526,13 @@ async function start(kept) {
     const { mean, sd } = kept.st, v = mean?.[3], d = sd?.[3], usual = v === 0.5 && d === 0.4;
     kept.st = { ...kept.st, version: 4, mean: mean?.with(3, usual ? 0.2 : Math.max(0, v) ** 2 / 19.62), sd: sd?.with(3, usual ? 0.08 : Math.abs(v * d) / 9.81) };
   }
+  if (kept?.st && kept.st.place !== HILL.name) { moved = true; kept.st = { ...kept.st, ...structuredClone(EXAMPLE), place: HILL.name }; } // a plan from another hill keeps its settings
   if (kept?.st) kept.st = { steep: START.steep, aim: START.aim, ...kept.st };
   const old = valid(kept?.st); if (old) st = kept.st;
   try {
     [sim, hill] = await Promise.all([loadSim(), loadHill()]);
-    blurred = boxBlur(boxBlur(hill, 3), 3); rough = boxBlur(hill.map((v, i) => Math.abs(v - blurred[i])), 4); relief = drawRelief();
-    readLine(); if (!old || first) placeJump(); fillAsm(); compute();
+    const blur = Math.round(11 / MPP); blurred = boxBlur(boxBlur(hill, blur), blur); rough = boxBlur(hill.map((v, i) => Math.abs(v - blurred[i])), Math.round(14 / MPP)); relief = drawRelief();
+    readLine(); if (!old || first || moved) placeJump(); fillAsm(); compute();
     go(location.hash.slice(1) || kept?.step || 'map', false); fitLine(); show();
     const ro = new ResizeObserver(() => paint()); ro.observe($('stage'));
   } catch (e) { console.error(e); $('ttl').textContent = 'The planner could not start'; $('sub').textContent = 'This browser could not run the simulator or read the map. Try a recent version of Chrome, Safari or Firefox.'; }
