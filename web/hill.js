@@ -7,7 +7,7 @@ window.HILL = {
   example: { a: [473.4098, 548.3985], b: [574.936, 550.0215] },
   plan: { // what a new visitor sees
     a: [473.4098, 548.3985], b: [574.936, 550.0215], lip: 138.73, drop: 39.75, height: 1.64, angle: 23.9, straight: 0.5, back: 1, step: 0,
-    table: 8.4, knuckle: 3.47, round: 8.6, length: 11.9, runout: 10, width: 8, snow: 0.5, limit: 1, load: 2.5, steep: 38, aim: 40, preset: '',
+    table: 8.4, knuckle: 3.47, round: 8.6, length: 11.9, runout: 10, kick: 5, width: 8, snow: 0.5, limit: 1, load: 2.5, steep: 38, aim: 40, preset: '',
     mean: [0.05, 2, 0.004, 0.02, 0], sd: [0.015, 1, 0.0008, 0.08, 2],
   },
   // map/: pictures of this square. at and size are in height pixels; a set is used above "over" screen pixels per height pixel.
