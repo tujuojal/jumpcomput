@@ -27,7 +27,7 @@ button,select{font:inherit;color:inherit}
 #stage{position:relative;background:#cbb9dc;overflow:hidden}
 #map{display:block;width:100%;height:min(62vh,560px);touch-action:none;cursor:grab}
 #side{display:block;width:100%;touch-action:pan-y}
-.zoom{position:absolute;right:12px;top:12px;display:grid;gap:6px}.zoom button{width:44px;height:44px;border:0;border-radius:8px;background:#fff;color:#20152f;font:600 22px Barlow,sans-serif;cursor:pointer;box-shadow:0 1px 4px #0005}
+.zoom{position:absolute;right:12px;top:12px;display:grid;gap:6px}.zoom.flat{grid-auto-flow:column}.zoom button{width:44px;height:44px;border:0;border-radius:8px;background:#fff;color:#20152f;font:600 22px Barlow,sans-serif;cursor:pointer;box-shadow:0 1px 4px #0005}
 #tip{position:absolute;left:12px;bottom:12px;background:#20152fe8;color:#fff;padding:6px 12px;border-radius:8px;font-size:15px;pointer-events:none;max-width:calc(100% - 24px)}
 #tip:empty{display:none}
 #figs{background:var(--deep);color:#fff}
@@ -35,8 +35,10 @@ button,select{font:inherit;color:inherit}
 #figs b.n{display:block;font-size:clamp(24px,4vw,38px)}#figs span{font-size:15px;color:#ddd0ee}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px 48px;padding-block:20px 40px}
 h3{font-size:23px;margin:0 0 10px}
-.ctl{display:grid;grid-template-columns:1fr auto;gap:0 12px;margin-bottom:8px}.ctl output{font-weight:600;font-variant-numeric:tabular-nums}
-.ctl input{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--hot)}
+.wide{grid-column:1/-1}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:center;margin-bottom:8px;line-height:1.25}
+.ctl span{display:flex;align-items:center;gap:5px}.ctl span input{width:76px;min-height:44px;font:inherit;font-size:16px;font-weight:600;text-align:right;padding:4px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);appearance:textfield;-moz-appearance:textfield}.ctl input::-webkit-inner-spin-button{appearance:none}
+.ctl>input{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--hot)}
 .bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;margin-bottom:12px}.bar i{grid-column:1/-1;height:12px;border-radius:0 4px 4px 0;background:var(--fill)}.bar i::before{content:"";display:block;height:100%;width:var(--w);background:var(--c);border-radius:inherit}
 .bar b{font-variant-numeric:tabular-nums}
 ul{margin:0;padding:0;list-style:none}li{padding:9px 0;border-top:1px solid var(--line)}li:first-child{border:0;padding-top:0}
@@ -48,7 +50,7 @@ footer{background:var(--fill);font-size:15px}footer .in{padding-block:22px}foote
 .asm input{appearance:textfield;-moz-appearance:textfield;padding:4px 8px}.asm input::-webkit-inner-spin-button{appearance:none}.keys i{outline:1px solid var(--line)}
 [hidden]{display:none!important}
 svg text{font-family:Barlow,system-ui,sans-serif}
-.cols[data-s=ride]{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));column-gap:40px}
+.cols[data-s=ride],.cols[data-s=jump]{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));column-gap:40px}
 @media(max-width:640px){#figs .in{grid-template-columns:1fr 1fr}nav button{font-size:17px}#map{height:52vh}}
 </style></head><body>
 <header><div class="in"><h1>Levi jump planner</h1><nav aria-label="Steps" id="nav"></nav></div></header>
@@ -56,11 +58,11 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 <div class="in lead"><h2 id="ttl">Loading the hill…</h2><p id="sub"></p></div>
 <div id="stage"><canvas id="map" aria-label="Relief map of Levi with the chosen line"></canvas><svg id="side" role="img" aria-label="Side view of the slope and jump" hidden></svg>
 <div class="zoom" id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Zoom to the line">◎</button></div><div id="tip" role="status"></div></div>
-<div id="figs"><div class="in"><div><b class="n" id="f1">–</b><span>speed at the lip</span></div><div><b class="n" id="f2">–</b><span>safe speed window</span></div><div><b class="n" id="f3">–</b><span>riders landing well</span></div><div><b class="n" id="f4">–</b><span>packed snow to add</span></div></div></div>
+<div id="figs"><div class="in"><div><b class="n" id="f1">–</b><span>speed at the lip</span></div><div><b class="n" id="f2">–</b><span id="f2l">safe speeds</span></div><div><b class="n" id="f3">–</b><span>riders landing well</span></div><div><b class="n" id="f4">–</b><span>packed snow to add</span></div></div></div>
 <div class="in"><div class="keys" id="keys"></div>
 <section class="cols" data-s="map"><div><h3>Choose your line</h3><div class="row"><button class="btn go" id="draw">Draw a new line</button><button class="btn" id="whole">Zoom all the way out</button><button class="btn" id="sample">Back to the example</button></div><p class="note">Or drag the Start and Finish points. Drag anywhere else to move the map.</p></div><div><h3>This line</h3><ul id="mapinfo"></ul></div></section>
 <section class="cols" data-s="slope" hidden><div><h3>What the hill gives you</h3><ul id="slopeinfo"></ul></div><div><h3>Snow on the ground</h3><div id="c-snow"></div><p class="note">The whole line gets a packed base of at least 0.5 m. If less snow than that is lying there, the missing part counts as snow to add.</p></div></section>
-<section class="cols" data-s="jump" hidden><div><h3>Shape</h3><div class="row" id="presets" style="margin-bottom:14px"></div><div id="c-kick"></div></div><div><h3>Landing and size</h3><div id="c-land"></div><div class="row"><button class="btn go" id="fit">Place it where the speed fits</button><button class="btn" id="undo">Undo</button></div></div><div><h3>Building it</h3><ul id="jumpinfo"></ul></div></section>
+<section class="cols" data-s="jump" hidden><div class="row wide"><span id="presets" class="row"></span><button class="btn go" id="fit">Place it where the speed fits</button><button class="btn" id="undo">Undo</button></div><div><h3>Takeoff</h3><div id="c-kick"></div></div><div><h3>Deck and knuckle</h3><div id="c-deck"></div><button class="btn" id="level">Make the deck level</button></div><div><h3>Landing</h3><div id="c-land"></div><p class="note">Angle and length change together, because the landing always ends on the hill. Raise the knuckle to get a longer landing at the same angle.</p></div><div><h3>Your limits</h3><div id="c-limits"></div><p class="note">The landing limit is the height of a drop onto flat ground that feels the same.</p><h3 style="margin-top:22px">Building it</h3><ul id="jumpinfo"></ul></div></section>
 <section class="cols" data-s="ride" hidden><div><h3>Where riders end up</h3><div id="outcomes"></div></div><div><h3>What decides the landing spot</h3><div id="drivers"></div><p class="note">Share of the spread between riders that each factor explains.</p></div><div><h3>Impact</h3><ul id="impact"></ul><div id="c-limit" style="margin-top:12px"></div></div><div><h3>How riders differ</h3><div class="asm" id="asm"></div><p class="note">These ranges are assumptions, not measurements from Levi. Change them and the results follow.</p><div class="row" style="margin-top:12px"><button class="btn" id="again">Send 5,000 new riders</button></div></div></section>
 </div></main>
 <footer><div class="in"><p><b>A mockup for trying the idea, not for building a real jump.</b> The heights appear to include treetops and buildings, and they have not been checked against a survey. Riders are treated as a single point that takes off along the lip.</p><p>Terrain: Mapzen terrain tiles on AWS. In this area the source is probably ArcticDEM, created by the Polar Geospatial Center from Maxar imagery. Flight simulation written in Blood.</p></div></footer>
