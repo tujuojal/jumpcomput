@@ -8,7 +8,7 @@ blood build flight.root -o flight.wasm --cdylib --release --target wasm32-unknow
 node check.mjs flight.wasm   # compare with an independent solver, and time it
 ```
 
-The mockup page in `../web` embeds this build as base64 in `flight.js`. After changing the simulator, rebuild it and run:
+The page in `../web` embeds this build as base64 in `flight.js`. After changing the simulator, rebuild it and run:
 
 ```sh
 echo "window.FLIGHT_WASM='$(base64 -w0 flight.wasm)'" > ../web/flight.js

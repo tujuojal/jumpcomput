@@ -635,7 +635,17 @@ function stage() {
   $('sub').textContent = solid() ? 'Drag to turn the jump, pinch or scroll to zoom.' + (step === 'jump' ? ' Change the shape with the values below.' : ' Dots mark where riders land.') : STEPS[step][2];
   $('solid').hidden = $('names').hidden = !solid(); $('looks').hidden = step !== 'map'; $('filter').hidden = step !== 'ride'; $('views').hidden = step !== 'jump' && step !== 'ride';
 }
+// The About page replaces the planner; the step underneath stays as it was.
+function about(open) {
+  $('about').hidden = !open; document.querySelector('main').hidden = open; $('b-about').toggleAttribute('aria-current', open);
+  if (!open) return;
+  document.querySelectorAll('#nav button').forEach(b => b.removeAttribute('aria-current'));
+  const f = v => String(+v.toPrecision(3)), rows = [['Snow friction', 'μ', 1, ''], ['Speed at the start', 'v(0)', 1, ' m/s'], ['Air drag', 'k', 1, ' m⁻¹'], ['Pop height', 'h<sub>pop</sub>', 100, ' cm'], ['Wind along the line', 'w', 1, ' m/s']].map((r, i) => [...r, st.mean[i], st.sd[i]]).concat([['Sideways at the lip', 'z₀', 1, ' m'], ['Direction at the lip', 'φ', 1, '°']].map((r, i) => [...r, st.drift[i], st.spread[i]]));
+  $('a-values').innerHTML = rows.map(([n, sym, k, u, m, d], i) => `<tr><td>${n}</td><td><i>${sym}</i></td><td>${f(m * k)}${u}</td><td>${f(d * k)}${u}</td><td>${i ? 'Assumed' : m >= .023 && m <= .14 ? 'Assumed, mean within measured range [1]' : 'Outside measured range [1]'}</td></tr>`).join('');
+}
 function go(name, push = true) {
+  about(name === 'about');
+  if (name === 'about') { if (push && location.hash !== '#about') { try { history.pushState(null, '', '#about'); } catch {} } scrollTo(0, 0); return; }
   step = STEPS[name] ? name : 'map'; drawing = 0; pick = -1; tip('');
   $('ttl').textContent = STEPS[step][1]; $('sub').textContent = STEPS[step][2];
   document.querySelectorAll('[data-s]').forEach(e => { e.hidden = e.dataset.s !== step; });
@@ -647,6 +657,8 @@ function go(name, push = true) {
 function setup() {
   $('nav').innerHTML = Object.entries(STEPS).map(([k, v]) => `<button data-g="${k}">${v[0]}</button>`).join('');
   $('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.g); };
+  $('b-about').onclick = () => go('about'); $('f-about').onclick = e => { e.preventDefault(); go('about'); };
+  document.querySelectorAll('.toc a').forEach(a => { a.onclick = e => { e.preventDefault(); $(a.dataset.to).scrollIntoView(); }; }); // keeps the page's address
   $('c-snow').innerHTML = ctl('snow'); $('c-kick').innerHTML = ['height', 'angle', 'straight', 'kick'].map(k => ctl(k)).join(''); $('c-deck').innerHTML = ['table', 'knuckle', 'round', 'step', 'back'].map(k => ctl(k)).join(''); $('c-land').innerHTML = ['land', 'length', 'runout', 'width'].map(k => ctl(k)).join('');
   $('c-run').innerHTML = ctl('inrun') + ctl('lip') + ctl('aim');
   $('c-limit').innerHTML = ctl('limit'); $('c-limits').innerHTML = ctl('limit', '-j') + ctl('load') + ctl('steep');
@@ -707,8 +719,8 @@ async function start(kept) {
     [sim, hill] = await Promise.all([loadSim(), loadHill()]);
     trees = boxBlur(await loadTrees(), 1); const blur = Math.round(6 / MPP); blurred = boxBlur(boxBlur(hill, blur), blur); [relief, slopes] = drawRelief();
     readLine(); if (first || moved) placeJump(); fillAsm(); compute();
-    go(location.hash.slice(1) || kept?.step || 'map', false); fitLine(); show();
-    const ro = new ResizeObserver(() => paint()); ro.observe($('stage'));
+    const at = location.hash.slice(1); go(at === 'about' ? kept?.step : at || kept?.step || 'map', false); fitLine(); show(); if (at === 'about') go(at, false);
+    const ro = new ResizeObserver(() => { if ($('about').hidden) paint(); }); ro.observe($('stage'));
   } catch (e) { console.error(e); $('ttl').textContent = 'The planner could not start'; $('sub').textContent = 'This browser could not run the simulator or read the map. Try a recent version of Chrome, Safari or Firefox.'; }
 }
 if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d)); else start(window.claude?.hot?.data ?? {});

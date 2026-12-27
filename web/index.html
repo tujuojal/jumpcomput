@@ -53,12 +53,18 @@ li.warn{color:var(--hot);font-weight:600}
 footer{background:var(--fill);font-size:15px}footer .in{padding-block:22px}footer p{max-width:80ch;margin:0 0 8px}
 .note{font-size:15px;color:var(--soft);margin:8px 0 0}
 .asm input{appearance:textfield;-moz-appearance:textfield;padding:4px 8px}.asm input::-webkit-inner-spin-button{appearance:none}.keys i{outline:1px solid var(--line)}
+#b-about{order:1;background:none;border:0;color:#d9cdea;min-height:44px;padding:6px 10px;font-weight:600;text-decoration:underline;text-underline-offset:4px;cursor:pointer}#b-about[aria-current]{color:#fff;text-decoration-thickness:3px}
+.about{padding-block:24px 48px}.about>*{max-width:75ch}.about h2{font-size:32px;margin:0 0 10px}.about h3{font-size:26px;margin:36px 0 8px;scroll-margin-top:12px}.about h4{font-size:17px;margin:20px 0 4px}.about p{margin:0 0 10px}.about a{color:inherit;text-underline-offset:3px}
+.toc{display:flex;flex-wrap:wrap;gap:0 20px}.toc a{padding:8px 0;font-weight:600}
+.f{background:var(--fill);border-radius:8px;padding:10px 16px;margin:6px 0;font:italic 19px/1.5 "Cambria Math",Cambria,"STIX Two Text",Georgia,serif}
+.dots,.about ol{padding-left:20px;margin:0 0 10px}.dots{list-style:disc}.dots li,.about ol li{border:0;padding:3px 0}
+.scroll{overflow-x:auto;margin-bottom:12px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 14px 7px 0;border-bottom:1px solid var(--line)}th{font-size:15px;color:var(--soft);font-weight:600}
 [hidden]{display:none!important}
 svg text{font-family:Barlow,system-ui,sans-serif}
 .cols[data-s=ride],.cols[data-s=jump]{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));column-gap:40px}
-@media(max-width:640px){#figs .in{grid-template-columns:1fr 1fr}nav button{font-size:17px}#map{height:52vh}}
+@media(max-width:900px){#b-about{order:0}}@media(max-width:640px){h1{flex-basis:180px;font-size:28px}#figs .in{grid-template-columns:1fr 1fr}nav button{font-size:17px}#map{height:52vh}}
 </style></head><body>
-<header><div class="in"><h1>Laajavuori jump planner</h1><nav aria-label="Steps" id="nav"></nav></div></header>
+<header><div class="in"><h1>Laajavuori jump planner</h1><button id="b-about">About</button><nav aria-label="Steps" id="nav"></nav></div></header>
 <main>
 <div class="in lead"><h2 id="ttl">Loading the hill…</h2><p id="sub"></p></div>
 <div id="stage"><canvas id="map" aria-label="Map of Laajavuori with the chosen line"></canvas><svg id="side" role="img" aria-label="Side view of the slope and jump" hidden></svg>
@@ -70,6 +76,80 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 <section class="cols" data-s="jump" hidden><div class="row wide"><span id="presets" class="row"></span><button class="btn go" id="fit">Find the drop-in for this jump</button><button class="btn" id="steepest">Landing on the steepest part</button><button class="btn" id="least">Spot with the least snow</button><button class="btn" id="whole-run">Show the whole in-run</button><button class="btn" id="undo">Undo</button></div><div><h3>In-run and position</h3><div id="c-run"></div><p class="note">Change the in-run to change the speed. The jump stays where it is.</p></div><div><h3>Takeoff</h3><div id="c-kick"></div></div><div><h3>Deck and knuckle</h3><div id="c-deck"></div><button class="btn" id="level">Make the deck level</button></div><div><h3>Landing</h3><div id="c-land"></div><p class="note">Angle and length change together, because the landing always ends on the hill. Raise the knuckle to get a longer landing at the same angle.</p></div><div><h3>Your limits</h3><div id="c-limits"></div><p class="note">The landing limit is the height of a drop onto flat ground that feels the same.</p></div><div class="rest"><h3>Building it</h3><ul id="jumpinfo"></ul></div></section>
 <section class="cols" data-s="ride" hidden><div class="wide"><h3>What gives an acceptable landing</h3><p class="note" id="goodnote"></p><div id="ranges"></div><p class="note" id="rangekey">Each bar covers all riders, from the lowest 1% to the highest 1%. The greener it is, the more riders with that value land well. The bracket marks the middle 90% of good landings. An evenly coloured bar means that factor hardly matters.</p></div><div><h3>Where riders end up</h3><div id="outcomes"></div></div><div><h3>What decides how far riders fly</h3><div id="drivers"></div><p class="note">Share of the spread between riders that each factor explains.</p></div><div><h3>Impact</h3><ul id="impact"></ul><div id="c-limit" style="margin-top:12px"></div></div><div><h3>How riders differ</h3><div class="asm" id="asm"></div><p class="note">These ranges are assumptions, not measurements. Change them and the results follow.</p><div class="row" style="margin-top:12px"><button class="btn" id="again">Send 5,000 new riders</button></div></div></section>
 </div></main>
-<footer><div class="in"><p><b>A mockup for trying the idea, not for building a real jump.</b> The ground is the survey's bare terrain without snow. Trees come from older, coarser data and may be out of date. Riders are treated as a single point that takes off along the lip.</p><p>Ground, map and aerial photo: National Land Survey of Finland, Elevation model 2 m, Topographic Map and orthophotos, December 2026, CC BY 4.0. Trees: Mapzen terrain tiles on AWS, probably ArcticDEM, created by the Polar Geospatial Center from Maxar imagery. Flight simulation written in Blood.</p></div></footer>
+<article class="in about" id="about" hidden>
+<h2>About the planner</h2>
+<p>The planner takes a line on the real hill, builds a jump on it, and computes the in-run, the flight and the landing for 5,000 riders with varying inputs. This page lists the equations, the numerical methods and the assumptions. The model has not been compared with measured jumps.</p>
+<nav class="toc" aria-label="On this page"><a href="#a-in" data-to="a-in">Inputs</a><a href="#a-ph" data-to="a-ph">Physics</a><a href="#a-ge" data-to="a-ge">Jump shape and snow</a><a href="#a-nu" data-to="a-nu">Numerics</a><a href="#a-re" data-to="a-re">How results are defined</a><a href="#a-no" data-to="a-no">Not in the model</a><a href="#a-so" data-to="a-so">Data and sources</a></nav>
+
+<h3 id="a-in">Rider inputs</h3>
+<p>Each rider gets one independent draw from a normal distribution per input. These are the values in your current plan. Change them under How riders differ.</p>
+<div class="scroll"><table><thead><tr><th>Input</th><th>Symbol</th><th>Mean</th><th>Standard deviation</th><th>Basis</th></tr></thead><tbody id="a-values"></tbody></table></div>
+<ul class="dots"><li>All the values are assumptions. Measured friction for freestyle skis and snowboards spans about 0.023 to 0.14 [1].</li>
+<li>Air drag is given per unit mass, k = ρ C<sub>d</sub>A / 2m. With ρ = 1.3 kg/m³ and m = 80 kg, k = 0.004 m⁻¹ means C<sub>d</sub>A ≈ 0.49 m².</li>
+<li>Friction, start speed, drag and pop are set to 0 when a draw is negative. This raises the mean when the deviation is large: pop of 2 ± 8 cm gives an actual mean of about 4.3 cm.</li>
+<li>The inputs are uncorrelated, and each is constant for the whole ride. Wind varies between riders, without gusts.</li></ul>
+
+<h3 id="a-ph">Physics</h3>
+<p>The rider is a point mass in the vertical plane of the line, with g = 9.81 m/s². All forces are per unit mass. x points down the line, y up, and w is the wind along x, positive for a tailwind.</p>
+<h4>In-run</h4>
+<div class="f">dv²/ds = 2 [ −g sin θ − μN − k u (v − w cos θ) ]</div>
+<div class="f">N = max(0, g cos θ + κv²),&ensp; u = √(v² − 2vw cos θ + w²)</div>
+<p>s is the distance along the surface, θ the surface angle (positive uphill), and κ the curvature (positive in the takeoff curve). N is the normal force, so friction rises in the curve. u is the speed through the air, and only the drag component along the surface acts on the rider. The load shown in g is the largest N/g. A rider whose v² reaches 0 counts as too slow to reach the lip.</p>
+<h4>Takeoff</h4>
+<div class="f"><b>v</b>₀ = v <b>t</b> + √(2g h<sub>pop</sub>) <b>n</b></div>
+<p><b>t</b> is the lip tangent and <b>n</b> its normal. Pop is entered as the height the same jump would reach on flat ground. It acts at right angles to the lip, not vertically. The jump-off itself takes no time and no distance.</p>
+<h4>Flight</h4>
+<div class="f">d<b>v</b>/dt = −g <b>ŷ</b> − k |<b>v</b> − <b>w</b>| (<b>v</b> − <b>w</b>)</div>
+<p>k is the same as in the in-run. There is no lift.</p>
+<h4>Impact</h4>
+<div class="f">h = v<sub>n</sub>² / 2g</div>
+<p>v<sub>n</sub> is the velocity component normal to the landing surface at touchdown. h is the equivalent fall height: the drop onto level ground that gives the same v<sub>n</sub>. It is the standard measure in jump design research [2]. Snow compression, leg work and the tangential speed are not included.</p>
+<h4>Sideways</h4>
+<div class="f">z = z₀ + x tan φ</div>
+<p>z₀ is the sideways position at the lip, limited to the takeoff width, and φ the heading relative to the line, limited to ±45°. Without crosswind, gravity and drag leave the path straight when seen from above. The change in x from the heading is neglected: 1 − cos 2° = 0.06%.</p>
+
+<h3 id="a-ge">Jump shape and snow</h3>
+<ul class="dots"><li><b>Ground:</b> survey heights 2 m apart, interpolated linearly to 0.25 m along the line, then smoothed with a Gaussian of 3 m standard deviation. Features shorter than a few metres disappear.</li>
+<li><b>Base:</b> the whole line gets a packed base of at least 0.5 m, or the natural snow depth if that is larger.</li>
+<li><b>Takeoff:</b> a circular arc tangent to the hill, then a straight part up to the lip. The radius follows from the height, the angle and the straight length.</li>
+<li><b>Tabletop and landing:</b> straight parts joined by parabolic blends at the knuckle and in the run-out.</li>
+<li><b>Across the line:</b> the finished surface is level over the set width, and the sides are 45° banks down to the snow. The packed in-run follows the ground’s own cross-slope.</li></ul>
+<div class="f">V = Σ max(0, finished surface − natural snow surface) Δx Δz</div>
+<p>Δx = 0.25 m and Δz = 0.5 m, out to 30 m on each side, from the drop-in downwards. V is the volume of packed snow in place. Loose snow takes more space, and nothing is added for waste. Snow to be cut away is listed separately.</p>
+
+<h3 id="a-nu">Numerics</h3>
+<ul class="dots"><li><b>In-run:</b> explicit first-order steps in v² with Δx = 0.25 m. Curvature is the change of slope between neighbouring steps. Against 0.002 m steps, an 87 m test in-run gave a lip speed 0.007 m/s too high at 12.9 m/s (0.05%).</li>
+<li><b>Flight:</b> classical fourth-order Runge–Kutta, Δt = 0.01 s, for at most 30 s.</li>
+<li><b>Touchdown:</b> the first step that ends below the surface, with linear interpolation inside that step. The path deviates from the chord by at most gΔt²/8 ≈ 0.1 mm.</li>
+<li><b>Riders:</b> plain Monte Carlo with a fixed seed, so the same plan gives the same result until you press Send 5,000 new riders. The sampling error of a share p is √(p(1 − p)/5000), which is 0.65 percentage points at 30%.</li>
+<li><b>Safe speeds:</b> lip speeds from 2 to 40 m/s in 0.1 m/s steps, with pop, drag and wind at their means.</li>
+<li><b>Finding the drop-in:</b> bisection on the 0.25 m grid, until the mean rider lands at the chosen point of the landing.</li>
+<li><b>Checks:</b> 11 tests compare the simulator with exact solutions, including the drag-free parabola, energy loss from friction, load v²/R and headwind on level snow. A separate solver gives the same landing within 0.2 mm.</li></ul>
+<p>The simulator is written in Blood and runs in your browser as WebAssembly. The rest is plain JavaScript.</p>
+
+<h3 id="a-re">How results are defined</h3>
+<ul class="dots"><li><b>Good landing:</b> between the knuckle and the end of the landing, within its width, with h at or below your limit. The default limit is an assumption. One study cites about 1.5 m as the most that legs can absorb [3].</li>
+<li><b>Safe speeds:</b> the widest unbroken range of lip speeds that gives a good landing for a rider on the centre line.</li>
+<li><b>Acceptable ranges:</b> the 5th to 95th percentile of each input among the good landings. They describe one input at a time, so a rider inside every range can still land badly.</li>
+<li><b>What decides how far riders fly:</b> the squared correlation between each input and the landing distance, scaled to add up to 100%. It only sees linear effects.</li></ul>
+
+<h3 id="a-no">Not in the model</h3>
+<ul class="dots"><li>Body size, posture, rotation, tricks, edging, carving and speed checks.</li>
+<li>Crosswind, gusts, lift, and changes in air density.</li>
+<li>Friction that depends on speed, temperature or place. Glide can change a lot during a day.</li>
+<li>Snow settling, melting and wear of the lip and landing.</li>
+<li>What happens after touchdown, including whether the run-out is long enough.</li>
+<li>Obstacles beside the line. Trees come from older, coarser data.</li></ul>
+<p><b>Do not build a real jump from these numbers alone.</b> In the default plan, wind and friction have the most influence on where riders land, and both are guesses.</p>
+
+<h3 id="a-so">Data and sources</h3>
+<ul class="dots"><li><b>Ground, map and aerial photo:</b> National Land Survey of Finland, Elevation model 2 m, Topographic Map and orthophotos, December 2026, CC BY 4.0. The heights are bare ground. The survey gives an average accuracy of 0.3 m for its better class and 0.3 to 1 m for the other [4]. Which class covers this hill has not been checked.</li>
+<li><b>Trees:</b> Mapzen terrain tiles on AWS minus the survey ground, with a constant 15.1 m offset removed.</li></ul>
+<ol><li>Wolfsperger, Meyer, Gilgien (2021). <a href="https://doi.org/10.3389/fmech.2021.728722" target="_blank" rel="noopener">The snow-friction of freestyle skis and snowboards predicted from snow physical quantities</a>.</li>
+<li>Hubbard (2009). <a href="https://store.astm.org/stp47480s.html" target="_blank" rel="noopener">Ski jump landing surface design, ASTM STP 47480S</a>.</li>
+<li>Petrone, Cognolato, McNeil and others. <a href="https://arxiv.org/abs/1611.04448" target="_blank" rel="noopener">Designing, building, measuring and testing a constant equivalent fall height terrain park jump</a>, citing Minetti and others.</li>
+<li>National Land Survey of Finland. <a href="https://www.maanmittauslaitos.fi/en/node/10715" target="_blank" rel="noopener">Elevation model 2 m, product description</a>.</li></ol>
+</article>
+<footer><div class="in"><p><b>A mockup for trying the idea, not for building a real jump.</b> The ground is the survey's bare terrain without snow. Trees come from older, coarser data and may be out of date. Riders are treated as a single point that takes off along the lip.</p><p>Ground, map and aerial photo: National Land Survey of Finland, Elevation model 2 m, Topographic Map and orthophotos, December 2026, CC BY 4.0. Trees: Mapzen terrain tiles on AWS, probably ArcticDEM, created by the Polar Geospatial Center from Maxar imagery. Flight simulation written in Blood. <a href="#about" id="f-about" style="color:inherit">Equations and assumptions</a></p></div></footer>
 <script src="flight.js"></script><script src="hill.js"></script><script src="view3d.js"></script><script src="app.js"></script>
 </body></html>
