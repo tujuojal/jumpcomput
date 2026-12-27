@@ -9,7 +9,7 @@ const PRESETS = {
   Large: { height: 6.4, angle: 30, straight: 0.5, back: 1, step: 0.8, table: 12, rise: 0.2, round: 4, length: 24, aim: 25, fall: 1.4, runout: 14, width: 10 },
 };
 const START = { ...EXAMPLE, lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, width: 8,
-  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: HILL.name, preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], version: 4 };
+  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: HILL.place, preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], version: 4 };
 const STEPS = {
   map: ['Pick the spot', 'Pick a line down the hill', 'Start is the highest place riders could drop in. Finish is where they have slowed down again after landing.'],
   slope: ['Read the slope', 'See how steep it is', 'The hill along your line at true scale. The colour of the ground shows the steepness.'],
@@ -19,7 +19,7 @@ const STEPS = {
 const FACTORS = [['Snow friction', '', 3], ['Speed at the start', 'm/s', 1], ['Air drag', 'per metre', 4], ['Pop height', 'cm', 100], ['Wind along the line', 'm/s, + is tailwind', 1]];
 const GROUPS = [['good', 'Good landing', 'var(--ok)'], ['hard', 'On the landing, but too hard', 'var(--hot)'], ['short', 'Short, on the table', 'var(--hot)'], ['long', 'Too far, past the landing', 'var(--hot)'], ['stuck', 'Too slow to reach the lip', 'var(--soft)']];
 
-let st = structuredClone(START), step = 'map', undo = [], hill, blurred, rough, relief, sim, prof, shape, cloud, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
+let st = structuredClone(START), step = 'map', undo = [], hill, blurred, trees, relief, sim, prof, shape, cloud, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
 const kmh = v => Math.round(v * 3.6), deg = m => Math.atan(m) * 180 / Math.PI, tan = d => Math.tan(d * Math.PI / 180);
 const num = (v, d = 1) => v.toFixed(d), whole = v => Math.round(v).toLocaleString('en');
 
@@ -45,15 +45,22 @@ async function loadSim() {
 }
 
 // ---- Terrain ----
+async function unzip(text) {
+  const z = Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  return new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+async function loadTrees() {
+  const half = await unzip(HILL.trees), w = SIZE / 2;
+  return Float32Array.from({ length: SIZE * SIZE }, (_, i) => half[(Math.floor(i / SIZE) >> 1) * w + (i % SIZE >> 1)]);
+}
 async function loadHill() {
-  const z = Uint8Array.from(atob(HILL.data), c => c.charCodeAt(0));
-  const raw = new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const raw = await unzip(HILL.data);
   const n = SIZE * SIZE, h = new Float32Array(n);
   let first = 0;
   for (let y = 0, i = 0; y < SIZE; y++) for (let x = 0, v = 0; x < SIZE; x++, i++) {
     const d = (raw[i] | raw[i + n] << 8) << 16 >> 16;
     if (x) v += d; else v = first += d;
-    h[i] = v / 20;
+    h[i] = v * HILL.step;
   }
   return h;
 }
@@ -85,7 +92,7 @@ function drawRelief() {
     const light = clamp((0.62 + (gx * 1.5 + gy * 1.5) * 0.75) / Math.hypot(1, 1.5 * gx, 1.5 * gy), 0, 1);
     let c3 = [92 + 163 * light, 70 + 182 * light, 128 + 127 * light];
     const e = k * 4, bx = (blurred[y * SIZE + Math.min(x + 3, SIZE - 1)] - blurred[y * SIZE + Math.max(x - 3, 0)]) / (6 * MPP), by = (blurred[Math.min(y + 3, SIZE - 1) * SIZE + x] - blurred[Math.max(y - 3, 0) * SIZE + x]) / (6 * MPP);
-    const s = deg(Math.hypot(bx, by)), wood = clamp((rough[k] - 0.3) * 1.6, 0, 0.75);
+    const s = deg(Math.hypot(bx, by)), wood = clamp((trees[k] - 2) / 5, 0, 0.75);
     const tint = s > 25 ? [201, 51, 15] : s > 18 ? [238, 128, 60] : s > 10 ? [250, 205, 90] : null;
     if (tint) c3 = c3.map((v, i) => v + (tint[i] * (0.5 + 0.62 * light) - v) * 0.85);
     c3 = c3.map((v, i) => v + ([58, 92, 78][i] - v) * wood);
@@ -97,16 +104,16 @@ function drawRelief() {
 }
 
 // ---- Geometry: heights every DX metres along the line, relative to the start ----
-const PAD = 12 / DX;
+const SMOOTH = 3, PAD = 12 / DX; // the ground is smoothed along the line (Gaussian, sd SMOOTH metres)
 function readLine() {
   if (sample(blurred, ...st.a) < sample(blurred, ...st.b)) [st.a, st.b] = [st.b, st.a];
   const len = Math.hypot(st.b[0] - st.a[0], st.b[1] - st.a[1]) * MPP, n = Math.max(4, Math.floor(len / DX));
   const at = (f, i) => { const t = i * DX / len; return sample(f, st.a[0] + (st.b[0] - st.a[0]) * t, st.a[1] + (st.b[1] - st.a[1]) * t); };
   const raw = Array.from({ length: n + 2 * PAD + 1 }, (_, i) => at(hill, i - PAD)); // 12 m extra at both ends
-  const w = Array.from({ length: 2 * PAD + 1 }, (_, i) => Math.exp(-(((i - PAD) * DX / 5) ** 2) / 2));
+  const w = Array.from({ length: 2 * PAD + 1 }, (_, i) => Math.exp(-(((i - PAD) * DX / SMOOTH) ** 2) / 2));
   const total = w.reduce((a, b) => a + b), y = Array.from({ length: n + 1 }, (_, i) => w.reduce((s, k, j) => s + k * raw[i + j], 0) / total);
-  let rmax = 0; for (let i = 0; i <= n; i++) rmax = Math.max(rmax, at(rough, i));
-  prof = { len: n * DX, n, y: y.map(v => v - y[0]), rough: rmax };
+  let rmax = 0; for (let i = 0; i <= n; i++) rmax = Math.max(rmax, at(trees, i));
+  prof = { len: n * DX, n, y: y.map(v => v - y[0]), trees: rmax };
 }
 const room = p => p.table + p.length + p.runout / 2 + 6;
 // The hill with its packed base, at any distance from the start.
@@ -242,10 +249,10 @@ function show() {
   const drop = -prof.y[prof.n], grades = prof.y.slice(1).map((h, i) => deg((prof.y[i] - h) / DX)), g10 = [];
   for (let i = 0, w = 10 / DX; i + w <= grades.length; i += w / 4) g10.push(grades.slice(i, i + w).reduce((a, b) => a + b) / w);
   const lo = Math.min(...g10, 90), hi = Math.max(...g10, -90);
-  const trees = prof.rough > 0.45 ? [['Rough ground, trees or buildings along this line. Heights here are unreliable.']] : ['Smooth, open ground along the whole line.'];
+  const clear = prof.trees > 3 ? [[`Trees or buildings on this line, up to about ${num(prof.trees, 0)} m tall.`]] : ['No trees or buildings on this line in the older map data.'];
   const fits = prof.len < room(st) + 14 ? [['Too short for this jump. Make the line longer.']] : [];
-  $('mapinfo').innerHTML = li([`${whole(prof.len)} m long, ${whole(drop)} m drop`, `${num(deg(drop / prof.len), 0)}° on average`, ...trees, ...fits]);
-  $('slopeinfo').innerHTML = li([`${whole(drop)} m drop over ${whole(prof.len)} m`, `Steepest 10 m: ${num(hi, 0)}°`, `Flattest 10 m: ${num(lo, 0)}°`, ...(lo < 4 ? [['Nearly flat in places. Riders may stop there.']] : []), ...trees, `Height points are about ${num(MPP)} m apart, so smaller bumps don’t show.`]);
+  $('mapinfo').innerHTML = li([`${whole(prof.len)} m long, ${whole(drop)} m drop`, `${num(deg(drop / prof.len), 0)}° on average`, ...clear, ...fits]);
+  $('slopeinfo').innerHTML = li([`${whole(drop)} m drop over ${whole(prof.len)} m`, `Steepest 10 m: ${num(hi, 0)}°`, `Flattest 10 m: ${num(lo, 0)}°`, ...(lo < 4 ? [['Nearly flat in places. Riders may stop there.']] : []), ...clear, `Ground heights are ${num(MPP, 0)} m apart and smoothed over about ${SMOOTH} m, so smaller bumps don’t show.`]);
   const load = s.nominal[4], warn = [];
   if (prof.len < s.lip + st.table + st.length + st.runout / 2) warn.push(['This jump does not fit on the line. Make the line longer or the jump smaller.']);
   if (stops) warn.push(['Riders stop before the lip. Use a longer in-run or make the lip lower.']);
@@ -477,7 +484,7 @@ function go(name, push = true) {
   cv.hidden = step !== 'map'; $('zoom').hidden = step === 'slope'; $('zoom').classList.toggle('flat', step !== 'map'); picked = -1; $('side').toggleAttribute('hidden', step === 'map');
   const key = a => a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
   const hills = [['#facd5a', '10–18°'], ['#ee803c', '18–25°'], ['#c9330f', 'over 25°']];
-  $('keys').innerHTML = key({ map: [...hills, ['#3a5c4e', 'trees, buildings or rough ground']], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ['#3a2a57', 'ground'], ...hills], ride: [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`], ['#2f2147', 'good landing'], ['#c9330f', 'short, hard or too far']] }[step]) + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
+  $('keys').innerHTML = key({ map: [...hills, ['#3a5c4e', 'trees or buildings']], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ['#3a2a57', 'ground'], ...hills], ride: [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`], ['#2f2147', 'good landing'], ['#c9330f', 'short, hard or too far']] }[step]) + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
   if (push && location.hash.slice(1) !== step) { try { history.pushState(null, '', '#' + step); } catch {} }
   if (shape) { paint(); try { localStorage.setItem('jumpplan1', JSON.stringify(pack())); } catch {} window.claude?.hot?.snapshot?.(pack); }
 }
@@ -526,12 +533,16 @@ async function start(kept) {
     const { mean, sd } = kept.st, v = mean?.[3], d = sd?.[3], usual = v === 0.5 && d === 0.4;
     kept.st = { ...kept.st, version: 4, mean: mean?.with(3, usual ? 0.2 : Math.max(0, v) ** 2 / 19.62), sd: sd?.with(3, usual ? 0.08 : Math.abs(v * d) / 9.81) };
   }
-  if (kept?.st && kept.st.place !== HILL.name) { moved = true; kept.st = { ...kept.st, ...structuredClone(EXAMPLE), place: HILL.name }; } // a plan from another hill keeps its settings
+  if (kept?.st?.place === HILL.moved.from) { // same hill, older map: the line stays where it was on the ground
+    const to = ([x, y]) => [HILL.moved.x, HILL.moved.y].map(m => m[0] * x + m[1] * y + m[2]);
+    kept.st = { ...kept.st, a: to(kept.st.a), b: to(kept.st.b), place: HILL.place };
+  }
+  if (kept?.st && kept.st.place !== HILL.place) { moved = true; kept.st = { ...kept.st, ...structuredClone(EXAMPLE), place: HILL.place }; } // a plan from another hill keeps its settings
   if (kept?.st) kept.st = { steep: START.steep, aim: START.aim, ...kept.st };
   const old = valid(kept?.st); if (old) st = kept.st;
   try {
     [sim, hill] = await Promise.all([loadSim(), loadHill()]);
-    const blur = Math.round(11 / MPP); blurred = boxBlur(boxBlur(hill, blur), blur); rough = boxBlur(hill.map((v, i) => Math.abs(v - blurred[i])), Math.round(14 / MPP)); relief = drawRelief();
+    trees = boxBlur(await loadTrees(), 1); const blur = Math.round(6 / MPP); blurred = boxBlur(boxBlur(hill, blur), blur); relief = drawRelief();
     readLine(); if (!old || first || moved) placeJump(); fillAsm(); compute();
     go(location.hash.slice(1) || kept?.step || 'map', false); fitLine(); show();
     const ro = new ResizeObserver(() => paint()); ro.observe($('stage'));
