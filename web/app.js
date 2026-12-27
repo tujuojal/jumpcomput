@@ -567,6 +567,11 @@ function setup() {
   $('least').onclick = () => { remember(); const ok = placeJump(true); refresh(); if (!ok) tip('No spot on this line gives a soft enough typical landing, so this is the steepest spot riders can use.'); };
   $('whole-run').onclick = () => { zoom.all = !zoom.all; zoom.k = 1; zoom.mid = 0.5; drawSide(); };
   for (const id of ['fit', 'steepest', 'least', 'whole-run']) $(id).addEventListener('click', () => $('stage').scrollIntoView({ block: 'nearest' }));
+  $('copy').onclick = async () => { // the whole plan as text: the line, the jump and the rider settings
+    const text = JSON.stringify(st, (k, v) => typeof v === 'number' ? +v.toPrecision(7) : v);
+    try { await navigator.clipboard.writeText(text); $('plan').hidden = true; $('copied').textContent = 'Plan copied.'; }
+    catch { $('plan').value = text; $('plan').hidden = false; $('plan').select(); $('copied').textContent = 'Copy the text below.'; }
+  };
   $('undo').onclick = () => { if (undo.length) { st = JSON.parse(undo.pop()); fillAsm(); refresh(); } };
   $('again').onclick = () => { seed++; refresh(); };
   addEventListener('hashchange', () => go(location.hash.slice(1), false)); addEventListener('popstate', () => go(location.hash.slice(1), false));
