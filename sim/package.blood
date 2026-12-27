@@ -4,5 +4,5 @@ Package {
     version: "0.1.0"
     entry: "flight.root"
     caps: []
-    ffi: Ffi { symbols: ["flight_*"] }
+    ffi: Ffi { symbols: ["flight_*", "jump_*"] }
 }

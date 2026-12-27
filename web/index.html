@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Levi jump planner</title>
+<meta name="claude:search" content="An interactive planner for snowboard jumps on real terrain at Levi, Finland. Pick a line on a relief map, see how steep it is, shape the takeoff and landing, see the snow needed, then send thousands of simulated riders over it to see landing spots, impact and the safe speed window. Twilight violet side view with coloured flight paths. Also a kicker calculator or terrain park jump simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1226);--ink:light-dark(#20152f,#f3edf8);--soft:light-dark(#655a75,#b9adc8);--line:light-dark(#d9d2e2,#43365a);--fill:light-dark(#f2edf7,#281c3a);--deep:light-dark(#2f2147,#3a2a57);--hot:light-dark(#c9330f,#ff7a52);--ok:light-dark(#1d7d46,#5fd08e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,b.n,nav button{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05}
+.in{max-width:1240px;margin:auto;padding-inline:16px}
+header{background:#2f2147;color:#fff}
+header .in{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;padding-block:14px 0}
+h1{font-size:32px;margin:0;flex:1 0 220px}
+nav{display:flex;gap:2px;flex:1 1 420px}
+nav button{flex:1;background:none;color:#d9cdea;border:0;border-radius:8px 8px 0 0;font-size:19px;min-height:48px;padding:6px 4px;cursor:pointer}
+nav button[aria-current=step]{background:var(--bg);color:var(--ink)}
+button,select{font:inherit;color:inherit}
+.btn{min-height:44px;padding:8px 16px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-weight:600}
+.btn.go{background:var(--hot);border-color:var(--hot);color:light-dark(#fff,#1a1226)}
+.btn:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lead{padding-block:16px 12px}.lead h2{font-size:28px;margin:0 0 4px}.lead p{margin:0;max-width:68ch;color:var(--soft)}
+#stage{position:relative;background:#cbb9dc;overflow:hidden}
+#map{display:block;width:100%;height:min(62vh,560px);touch-action:none;cursor:grab}
+#side{display:block;width:100%;touch-action:pan-y}
+.zoom{position:absolute;right:12px;top:12px;display:grid;gap:6px}.zoom button{width:44px;height:44px;border:0;border-radius:8px;background:#fff;color:#20152f;font:600 22px Barlow,sans-serif;cursor:pointer;box-shadow:0 1px 4px #0005}
+#tip{position:absolute;left:12px;bottom:12px;background:#20152fe8;color:#fff;padding:6px 12px;border-radius:8px;font-size:15px;pointer-events:none;max-width:calc(100% - 24px)}
+#tip:empty{display:none}
+#figs{background:var(--deep);color:#fff}
+#figs .in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 24px;padding-block:14px}
+#figs b.n{display:block;font-size:clamp(24px,4vw,38px)}#figs span{font-size:15px;color:#ddd0ee}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px 48px;padding-block:20px 40px}
+h3{font-size:23px;margin:0 0 10px}
+.ctl{display:grid;grid-template-columns:1fr auto;gap:0 12px;margin-bottom:8px}.ctl output{font-weight:600;font-variant-numeric:tabular-nums}
+.ctl input{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--hot)}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;margin-bottom:12px}.bar i{grid-column:1/-1;height:12px;border-radius:0 4px 4px 0;background:var(--fill)}.bar i::before{content:"";display:block;height:100%;width:var(--w);background:var(--c);border-radius:inherit}
+.bar b{font-variant-numeric:tabular-nums}
+ul{margin:0;padding:0;list-style:none}li{padding:9px 0;border-top:1px solid var(--line)}li:first-child{border:0;padding-top:0}
+li.warn{color:var(--hot);font-weight:600}
+.keys{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px;color:var(--soft);padding-block:10px 0}.keys i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}
+.asm{display:grid;grid-template-columns:minmax(0,1fr) 72px 80px;gap:6px 10px;align-items:center}.asm input{width:100%;min-height:44px;font:inherit;font-size:16px;padding:4px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}.asm small{color:var(--soft);display:block;font-size:14px;line-height:1.2}
+footer{background:var(--fill);font-size:15px}footer .in{padding-block:22px}footer p{max-width:80ch;margin:0 0 8px}
+.note{font-size:15px;color:var(--soft);margin:8px 0 0}
+.asm input{appearance:textfield;-moz-appearance:textfield;padding:4px 8px}.asm input::-webkit-inner-spin-button{appearance:none}.keys i{outline:1px solid var(--line)}
+[hidden]{display:none!important}
+svg text{font-family:Barlow,system-ui,sans-serif}
+.cols[data-s=ride]{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));column-gap:40px}
+@media(max-width:640px){#figs .in{grid-template-columns:1fr 1fr}nav button{font-size:17px}#map{height:52vh}}
+</style></head><body>
+<header><div class="in"><h1>Levi jump planner</h1><nav aria-label="Steps" id="nav"></nav></div></header>
+<main>
+<div class="in lead"><h2 id="ttl">Loading the hill…</h2><p id="sub"></p></div>
+<div id="stage"><canvas id="map" aria-label="Relief map of Levi with the chosen line"></canvas><svg id="side" role="img" aria-label="Side view of the slope and jump" hidden></svg>
+<div class="zoom" id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Zoom to the line">◎</button></div><div id="tip" role="status"></div></div>
+<div id="figs"><div class="in"><div><b class="n" id="f1">–</b><span>speed at the lip</span></div><div><b class="n" id="f2">–</b><span>safe speed window</span></div><div><b class="n" id="f3">–</b><span>riders landing well</span></div><div><b class="n" id="f4">–</b><span>packed snow to add</span></div></div></div>
+<div class="in"><div class="keys" id="keys"></div>
+<section class="cols" data-s="map"><div><h3>Choose your line</h3><div class="row"><button class="btn go" id="draw">Draw a new line</button><button class="btn" id="whole">Zoom all the way out</button><button class="btn" id="sample">Back to the example</button></div><p class="note">Or drag the Start and Finish points. Drag anywhere else to move the map.</p></div><div><h3>This line</h3><ul id="mapinfo"></ul></div></section>
+<section class="cols" data-s="slope" hidden><div><h3>What the hill gives you</h3><ul id="slopeinfo"></ul></div><div><h3>Snow on the ground</h3><div id="c-snow"></div><p class="note">The whole line gets a packed base of at least 0.5 m. If less snow than that is lying there, the missing part counts as snow to add.</p></div></section>
+<section class="cols" data-s="jump" hidden><div><h3>Shape</h3><div class="row" id="presets" style="margin-bottom:14px"></div><div id="c-kick"></div></div><div><h3>Landing and size</h3><div id="c-land"></div><div class="row"><button class="btn go" id="fit">Place it where the speed fits</button><button class="btn" id="undo">Undo</button></div></div><div><h3>Building it</h3><ul id="jumpinfo"></ul></div></section>
+<section class="cols" data-s="ride" hidden><div><h3>Where riders end up</h3><div id="outcomes"></div></div><div><h3>What decides the landing spot</h3><div id="drivers"></div><p class="note">Share of the spread between riders that each factor explains.</p></div><div><h3>Impact</h3><ul id="impact"></ul><div id="c-limit" style="margin-top:12px"></div></div><div><h3>How riders differ</h3><div class="asm" id="asm"></div><p class="note">These ranges are assumptions, not measurements from Levi. Change them and the results follow.</p><div class="row" style="margin-top:12px"><button class="btn" id="again">Send 5,000 new riders</button></div></div></section>
+</div></main>
+<footer><div class="in"><p><b>A mockup for trying the idea, not for building a real jump.</b> The heights appear to include treetops and buildings, and they have not been checked against a survey. Riders are treated as a single point that takes off along the lip.</p><p>Terrain: Mapzen terrain tiles on AWS. In this area the source is probably ArcticDEM, created by the Polar Geospatial Center from Maxar imagery. Flight simulation written in Blood.</p></div></footer>
+<script src="flight.js"></script><script src="levi.js"></script><script src="app.js"></script>
+</body></html>

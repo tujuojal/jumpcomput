@@ -38,3 +38,28 @@ test "flying past the end of the map is not a landing" {
     let g: [f64; 3] = [-50.0, -50.0, -50.0]
     assert fly(g, 1.0, Launch { vx: 20.0, vy: 5.0, wind: 0.0, drag: 0.0 }) is .None
 }
+
+test "without friction or drag the inrun turns all height into speed" {
+    let run: Vec<f64> = []
+    for i in 0..=100 { run.push(-0.3 * i.to_f64()) }
+    assert near(ride(run, 1.0, 3.0, 0.0, 0.0).speed, std.f64.sqrt(9.0 + 2.0 * GRAVITY * 30.0), 0.000001)
+}
+
+test "friction on an even slope matches the exact energy loss" {
+    let run: Vec<f64> = []
+    for i in 0..=100 { run.push(-0.3 * i.to_f64()) }
+    // Friction work per unit mass is mu * g * horizontal distance.
+    assert near(ride(run, 1.0, 0.0, 0.05, 0.0).speed, std.f64.sqrt(2.0 * GRAVITY * (30.0 - 5.0)), 0.000001)
+}
+
+test "a rider stops where the hill is flatter than the friction" {
+    let run: Vec<f64> = []
+    for i in 0..=100 { run.push(-0.02 * i.to_f64()) }
+    assert ride(run, 1.0, 1.0, 0.05, 0.0).speed == 0.0
+}
+
+test "a takeoff curve presses the rider down by v squared over r" {
+    let run: Vec<f64> = []
+    for i in 0..=20 { let x = 0.1 * i.to_f64(); run.push(20.0 - std.f64.sqrt(400.0 - x * x)) }
+    assert near(ride(run, 0.1, 10.0, 0.0, 0.0).load, 1.0 + 100.0 / 20.0 / GRAVITY, 0.02)
+}

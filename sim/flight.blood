@@ -1,6 +1,7 @@
 namespace flight
 
-/// Units are metres, seconds and kilograms. The takeoff lip is the origin; x points downhill.
+/// Units are metres, seconds and kilograms. Flights start at the takeoff lip, which is the origin;
+/// x points downhill.
 pub const GRAVITY: f64 = 9.81
 pub const STEP: f64 = 0.01
 pub const MAX_STEPS: u64 = 3000
@@ -23,85 +24,161 @@ fn accel(vx: f64, vy: f64, l: Launch) -> Accel {
     Accel { x: -l.drag * speed * rx, y: -GRAVITY - l.drag * speed * vy }
 }
 
-/// Fourth-order Runge-Kutta flight over ground heights sampled every `dx` metres from the lip.
+/// Position relative to the lip, and velocity.
+@derive(Copy)
+struct State { x: f64, y: f64, vx: f64, vy: f64 }
+
+/// One fourth-order Runge-Kutta step of `STEP` seconds.
+fn advance(s: State, l: Launch) -> State {
+    let h = STEP
+    let a = accel(s.vx, s.vy, l)
+    let b = accel(s.vx + h / 2.0 * a.x, s.vy + h / 2.0 * a.y, l)
+    let c = accel(s.vx + h / 2.0 * b.x, s.vy + h / 2.0 * b.y, l)
+    let d = accel(s.vx + h * c.x, s.vy + h * c.y, l)
+    State {
+        x: s.x + h * s.vx + h * h / 6.0 * (a.x + b.x + c.x)
+        y: s.y + h * s.vy + h * h / 6.0 * (a.y + b.y + c.y)
+        vx: s.vx + h / 6.0 * (a.x + 2.0 * b.x + 2.0 * c.x + d.x)
+        vy: s.vy + h / 6.0 * (a.y + 2.0 * b.y + 2.0 * c.y + d.y)
+    }
+}
+
+/// Flies until the board meets `ground`, whose heights are sampled every `dx` metres from the lip.
 /// `.None` if the rider leaves the profile or is still airborne after `MAX_STEPS`.
 pub fn fly(ground: [f64], dx: f64, l: Launch) -> Option<Landing> {
     if ground.len() < 2 || !(dx > 0.0) { return .None }
-    let x: f64 = 0.0
-    let y: f64 = 0.0
-    let vx = l.vx
-    let vy = l.vy
+    let s = State { x: 0.0, y: 0.0, vx: l.vx, vy: l.vy }
     let gap: f64 = 0.0
-    let h = STEP
     for i: u64 in 0..MAX_STEPS {
-        let a = accel(vx, vy, l)
-        let b = accel(vx + h / 2.0 * a.x, vy + h / 2.0 * a.y, l)
-        let c = accel(vx + h / 2.0 * b.x, vy + h / 2.0 * b.y, l)
-        let d = accel(vx + h * c.x, vy + h * c.y, l)
-        let nx = x + h * vx + h * h / 6.0 * (a.x + b.x + c.x)
-        let ny = y + h * vy + h * h / 6.0 * (a.y + b.y + c.y)
-        let nvx = vx + h / 6.0 * (a.x + 2.0 * b.x + 2.0 * c.x + d.x)
-        let nvy = vy + h / 6.0 * (a.y + 2.0 * b.y + 2.0 * c.y + d.y)
-        let at = nx / dx
+        let n = advance(s, l)
+        let at = n.x / dx
         if !(at >= 0.0) || at >= (ground.len() - 1).to_f64() { return .None }
         let k = at.to_u64()
         let slope = (ground[k + 1] - ground[k]) / dx
-        let next_gap = ny - (ground[k] + (nx - k.to_f64() * dx) * slope)
+        let next_gap = n.y - (ground[k] + (n.x - k.to_f64() * dx) * slope)
         if next_gap <= 0.0 {
             // Fraction of this step flown before the board meets the snow.
-            let s = if gap > next_gap { gap / (gap - next_gap) } else { 1.0 }
-            let ix = vx + s * (nvx - vx)
-            let iy = vy + s * (nvy - vy)
-            let into = ix * slope - iy
+            let part = if gap > next_gap { gap / (gap - next_gap) } else { 1.0 }
+            let into = (s.vx + part * (n.vx - s.vx)) * slope - (s.vy + part * (n.vy - s.vy))
             return .Some(Landing {
-                x: x + s * (nx - x)
-                time: (i.to_f64() + s) * h
+                x: s.x + part * (n.x - s.x)
+                time: (i.to_f64() + part) * STEP
                 fall_height: into * into / (1.0 + slope * slope) / (2.0 * GRAVITY)
             })
         }
-        x = nx
-        y = ny
-        vx = nvx
-        vy = nvy
+        s = n
         gap = next_gap
     }
     .None
 }
 
-/// Flies `out.len() / 3` riders and writes x, time and fall height for each; returns how many landed.
-/// `p` holds mean and standard deviation pairs for speed, pop (extra upward speed), wind and drag,
-/// then the takeoff direction (cos, sin). A rider who never lands is written as -1, -1, -1.
-@export("flight_cloud")
-pub fn flight_cloud(ground: [f64], dx: f64, p: [f64], seed: u32, mut out: [f64]) -> u32 {
-    if p.len() != 10 { return 0 }
+/// `speed` is zero if the rider stops on the way. `load` is the highest force on the legs, in g.
+@derive(Copy)
+pub struct Ride { speed: f64, load: f64 }
+
+/// Slides down `run` (heights every `dx` metres, ending at the lip) against friction and drag.
+/// Friction follows the pressure on the snow, so it rises in the takeoff curve.
+pub fn ride(run: [f64], dx: f64, start: f64, friction: f64, drag: f64) -> Ride {
+    let v2 = start * start
+    let load: f64 = 0.0
+    if run.len() < 2 || !(dx > 0.0) { return Ride { speed: start, load: load } }
+    let before = (run[1] - run[0]) / dx
+    for i: u64 in 0..run.len() - 1 {
+        let dy = run[i + 1] - run[i]
+        let ds = std.f64.sqrt(dx * dx + dy * dy)
+        let cos = dx / ds
+        let bend = (dy / dx - before) / dx * cos * cos * cos
+        let press = std.f64.max(0.0, GRAVITY * cos + v2 * bend)
+        load = std.f64.max(load, press / GRAVITY)
+        v2 += 2.0 * (-GRAVITY * dy - (friction * press + drag * v2) * ds)
+        if !(v2 > 0.0) { return Ride { speed: 0.0, load: load } }
+        before = dy / dx
+    }
+    Ride { speed: std.f64.sqrt(v2), load: load }
+}
+
+pub const FIELDS: u64 = 10
+
+/// Sends `out.len() / FIELDS` riders down `run` and over `ground`; returns how many landed.
+/// `p` holds mean and standard deviation pairs for friction, starting speed, drag, pop (extra upward
+/// speed) and wind, then the slope of the lip. Each rider writes: landing x, time, fall height, lip
+/// speed, load, friction, starting speed, drag, pop, wind. Landing values are -1 without a landing.
+@export("jump_cloud")
+pub fn jump_cloud(run: [f64], ground: [f64], dx: f64, p: [f64], seed: u32, mut out: [f64]) -> u32 {
+    if p.len() != 11 { return 0 }
     let r = std.rand.seeded(seed.to_u64())
+    let cos = 1.0 / std.f64.sqrt(1.0 + p[10] * p[10])
     let landed: u32 = 0
-    for i: u64 in 0..out.len() / 3 {
-        let speed = std.f64.max(0.0, p[0] + p[1] * r.normal())
-        let pop = p[2] + p[3] * r.normal()
-        let wind = p[4] + p[5] * r.normal()
-        let drag = std.f64.max(0.0, p[6] + p[7] * r.normal())
-        let l = Launch { vx: speed * p[8], vy: speed * p[9] + pop, wind: wind, drag: drag }
+    for i: u64 in 0..out.len() / FIELDS {
+        let friction = std.f64.max(0.0, p[0] + p[1] * r.normal())
+        let start = std.f64.max(0.0, p[2] + p[3] * r.normal())
+        let drag = std.f64.max(0.0, p[4] + p[5] * r.normal())
+        let pop = p[6] + p[7] * r.normal()
+        let wind = p[8] + p[9] * r.normal()
+        let at_lip = ride(run, dx, start, friction, drag)
         let hit = Landing { x: -1.0, time: -1.0, fall_height: -1.0 }
-        if fly(ground, dx, l) is .Some(found) {
-            hit = found
-            landed += 1
+        if at_lip.speed > 0.0 {
+            let vx = at_lip.speed * cos
+            if fly(ground, dx, Launch { vx: vx, vy: vx * p[10] + pop, wind: wind, drag: drag }) is .Some(found) {
+                hit = found
+                landed += 1
+            }
         }
-        out[i * 3] = hit.x
-        out[i * 3 + 1] = hit.time
-        out[i * 3 + 2] = hit.fall_height
+        let o = i * FIELDS
+        out[o] = hit.x
+        out[o + 1] = hit.time
+        out[o + 2] = hit.fall_height
+        out[o + 3] = at_lip.speed
+        out[o + 4] = at_lip.load
+        out[o + 5] = friction
+        out[o + 6] = start
+        out[o + 7] = drag
+        out[o + 8] = pop
+        out[o + 9] = wind
     }
     landed
 }
 
-/// Keeps the export alive: a cdylib only contains what its entry function reaches.
+/// Flies one rider. `launch` is vx, vy, wind, drag; `out` receives landing x, time and fall height.
+/// Returns 1 on a landing and 0 otherwise.
+@export("flight_land")
+pub fn flight_land(ground: [f64], dx: f64, launch: [f64], mut out: [f64]) -> u32 {
+    if launch.len() != 4 || out.len() != 3 { return 0 }
+    let l = Launch { vx: launch[0], vy: launch[1], wind: launch[2], drag: launch[3] }
+    let .Some(hit) = fly(ground, dx, l) else { return 0 }
+    out[0] = hit.x
+    out[1] = hit.time
+    out[2] = hit.fall_height
+    1
+}
+
+/// Writes x, y pairs every `every` steps of one flight, ignoring the ground; returns the pair count.
+@export("flight_trace")
+pub fn flight_trace(launch: [f64], every: u32, mut out: [f64]) -> u32 {
+    if launch.len() != 4 { return 0 }
+    let l = Launch { vx: launch[0], vy: launch[1], wind: launch[2], drag: launch[3] }
+    let s = State { x: 0.0, y: 0.0, vx: l.vx, vy: l.vy }
+    let n: u32 = 0
+    for i: u64 in 0..out.len() / 2 {
+        out[i * 2] = s.x
+        out[i * 2 + 1] = s.y
+        n += 1
+        for _ in 0..every { s = advance(s, l) }
+    }
+    n
+}
+
+/// Keeps the exports alive: a cdylib only contains what its entry function reaches.
 @export("flight_root")
 pub fn root(flag: u32) -> u32 {
     if flag == 1 {
         let ground: [f64; 2] = [0.0, 0.0]
-        let p: [f64; 10] = [0.0; 10]
-        let out: [f64; 3] = [0.0; 3]
-        return flight_cloud(ground, 1.0, p, 0, mut out)
+        let p: [f64; 11] = [0.0; 11]
+        let launch: [f64; 4] = [0.0; 4]
+        let cloud: [f64; 10] = [0.0; 10]
+        let hit: [f64; 3] = [0.0; 3]
+        return jump_cloud(ground, ground, 1.0, p, 0, mut cloud) + flight_land(ground, 1.0, launch, mut hit)
+            + flight_trace(launch, 1, mut hit)
     }
     0
 }
