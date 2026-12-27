@@ -4,7 +4,12 @@
 window.HILL = {
   name: 'Laajavuori', place: 'laajavuori-2m', size: 1000, metres: 2, step: 0.02,
   marks: [['Hilltop', [425, 548]], ['Ski jump', [455, 435]]],
-  example: { a: [448, 559], b: [610, 580] },
+  example: { a: [473.4098, 548.3985], b: [574.936, 550.0215] },
+  plan: { // what a new visitor sees
+    a: [473.4098, 548.3985], b: [574.936, 550.0215], lip: 138.73, drop: 39.75, height: 1.64, angle: 23.9, straight: 0.5, back: 1, step: 0,
+    table: 8.4, knuckle: 3.47, round: 8.6, length: 11.9, runout: 10, width: 8, snow: 0.5, limit: 1, load: 2.5, steep: 38, aim: 40, preset: '',
+    mean: [0.05, 2, 0.004, 0.02, 0], sd: [0.015, 1, 0.0008, 0.08, 2],
+  },
   // map/: pictures of this square. at and size are in height pixels; a set is used above "over" screen pixels per height pixel.
   tiles: { map: [{ name: 'map', at: 0, size: 250, n: 4, over: 1.2 }, { name: 'map-near', at: 250, size: 125, n: 4, over: 4.5 }], photo: [{ name: 'photo', at: 0, size: 250, n: 4, over: 1.2 }] },
   moved: { from: 'Laajavuori', x: [1.114207, -0.022562, -21.845254], y: [0.022595, 1.112583, -59.918483] }, // turns a line from the first Laajavuori map into this one
