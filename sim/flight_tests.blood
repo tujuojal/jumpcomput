@@ -1,0 +1,40 @@
+namespace flight
+
+fn near(a: f64, b: f64, tol: f64) -> bool { (a - b).abs() <= tol }
+
+fn plane(start: f64, slope: f64) -> Vec<f64> {
+    let g: Vec<f64> = []
+    for i in 0..400 { g.push(start + slope * i.to_f64()) }
+    g
+}
+
+test "without drag the flight matches the exact parabola" {
+    let g = plane(-1.0, 0.0)
+    let .Some(hit) = fly(g, 1.0, Launch { vx: 14.0, vy: 5.0, wind: 0.0, drag: 0.0 }) else { assert false; return }
+    let t = (5.0 + std.f64.sqrt(25.0 + 2.0 * GRAVITY)) / GRAVITY
+    assert near(hit.time, t, 0.0001)
+    assert near(hit.x, 14.0 * t, 0.001)
+    // Falling from the apex: 1 m drop plus vy^2 / 2g.
+    assert near(hit.fall_height, 1.0 + 25.0 / (2.0 * GRAVITY), 0.001)
+}
+
+test "a slope parallel to the flight at touchdown gives almost no impact" {
+    // Straight down a 45 degree plane at the angle of the plane: only gravity adds normal speed.
+    let g = plane(-0.01, -1.0)
+    let .Some(hit) = fly(g, 1.0, Launch { vx: 10.0, vy: -10.0, wind: 0.0, drag: 0.0 }) else { assert false; return }
+    assert near(hit.fall_height, 0.005, 0.0005)
+}
+
+test "drag shortens the jump and a tailwind lengthens it" {
+    let g = plane(-1.0, -0.4)
+    let .Some(free) = fly(g, 1.0, Launch { vx: 14.0, vy: 5.0, wind: 0.0, drag: 0.0 }) else { assert false; return }
+    let .Some(slow) = fly(g, 1.0, Launch { vx: 14.0, vy: 5.0, wind: 0.0, drag: 0.005 }) else { assert false; return }
+    let .Some(tail) = fly(g, 1.0, Launch { vx: 14.0, vy: 5.0, wind: 5.0, drag: 0.005 }) else { assert false; return }
+    assert slow.x < free.x
+    assert tail.x > slow.x
+}
+
+test "flying past the end of the map is not a landing" {
+    let g: [f64; 3] = [-50.0, -50.0, -50.0]
+    assert fly(g, 1.0, Launch { vx: 20.0, vy: 5.0, wind: 0.0, drag: 0.0 }) is .None
+}
