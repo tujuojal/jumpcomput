@@ -46,7 +46,7 @@ window.view3d = canvas => {
   ready(); let matrix = null, redraw = () => {};
   canvas.addEventListener('webglcontextlost', e => e.preventDefault()); canvas.addEventListener('webglcontextrestored', () => { ready(); upload(); redraw(); });
   return {
-    set(field, tubes) { const t = new Mesh(); for (const [line, r, col] of tubes) t.tube(line, r, col); source = [...fieldMesh(field), t]; upload(); },
+    set(field, ...groups) { source = [...fieldMesh(field), ...groups.map(g => { const t = new Mesh(); for (const [line, r, col] of g) t.tube(line, r, col); return t; })]; upload(); }, // each group at most 65,536 points
     // cam: { target, yaw, pitch, dist }. yaw 0 looks up the hill from below the landing.
     draw(cam) {
       redraw = () => this.draw(cam);

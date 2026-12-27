@@ -9,7 +9,7 @@ const PRESETS = {
   Large: { height: 6.4, angle: 30, straight: 0.5, back: 1, step: 0.8, table: 12, rise: 0.2, round: 4, length: 24, aim: 25, fall: 1.4, runout: 14, kick: 5, width: 14 },
 };
 const START = { ...EXAMPLE, lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, kick: 5, width: 8,
-  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: HILL.place, preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], version: 4 };
+  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: HILL.place, preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], drift: [0, 0], spread: [0.5, 2], version: 4 };
 const STEPS = {
   map: ['Pick the spot', 'Pick a line down the hill', 'Start is the highest place riders could drop in. Finish is where they have slowed down again after landing.'],
   slope: ['Read the slope', 'See how steep it is', 'The hill along your line at true scale. The colour of the ground shows the steepness.'],
@@ -17,10 +17,11 @@ const STEPS = {
   ride: ['Send riders', 'Send thousands of riders over it', 'Every line is one rider with their own speed, pop, wind and snow. The landing is coloured by impact.'],
 };
 const FACTORS = [['Snow friction', '', 3], ['Speed at the start', 'm/s', 1], ['Air drag', 'per metre', 4], ['Pop height', 'cm', 100], ['Wind along the line', 'm/s, + is tailwind', 1]];
-const GROUPS = [['good', 'Good landing', 'var(--ok)'], ['hard', 'On the landing, but too hard', 'var(--hot)'], ['short', 'Short, on the table', 'var(--hot)'], ['long', 'Too far, past the landing', 'var(--hot)'], ['stuck', 'Too slow to reach the lip', 'var(--soft)']];
+const LATERAL = [['Sideways at the lip', 'm, + is right'], ['Direction at the lip', '°, + is right']]; // drift: typical, spread: sd
+const GROUPS = [['good', 'Good landing', 'var(--ok)'], ['hard', 'On the landing, but too hard', 'var(--hot)'], ['short', 'Short, on the table', 'var(--hot)'], ['long', 'Too far, past the landing', 'var(--hot)'], ['side', 'Off the side of the landing', 'var(--hot)'], ['stuck', 'Too slow to reach the lip', 'var(--soft)']];
 
 Object.assign(START, HILL.plan); // the hill's own example jump
-let st = structuredClone(START), step = 'map', undo = [], hill, blurred, trees, relief, slopes, sim, prof, shape, cloud, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
+let st = structuredClone(START), step = 'map', undo = [], hill, blurred, trees, relief, slopes, sim, prof, shape, cloud, lateral, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
 const kmh = v => Math.round(v * 3.6), deg = m => Math.atan(m) * 180 / Math.PI, tan = d => Math.tan(d * Math.PI / 180);
 const num = (v, d = 1) => v.toFixed(d), whole = v => Math.round(v).toLocaleString('en');
 
@@ -241,7 +242,18 @@ function group(o) {
   const x = cloud[o], fall = cloud[o + 2];
   if (!(cloud[o + 3] > 0)) return 'stuck';
   if (x < 0 || x > st.table + st.length) return 'long';
-  return x < st.table ? 'short' : fall <= st.limit ? 'good' : 'hard';
+  return x < st.table ? 'short' : Math.abs(lateral[o / FIELDS * 3 + 2]) > st.width / 2 ? 'side' : fall <= st.limit ? 'good' : 'hard';
+}
+// Sideways motion, + to the rider's right. Gravity is vertical and drag points along the velocity, so without a crosswind the path is
+// straight seen from above: z = z0 + x tan(direction). Three numbers per rider: z0 at the lip, direction in degrees, z at the landing.
+function sideways(n) {
+  let a = seed * 7919 + 17; const out = new Float64Array(n * 3);
+  const rnd = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  for (let i = 0; i < n; i++) {
+    const u = Math.sqrt(-2 * Math.log(1 - rnd())), v = 2 * Math.PI * rnd(), z0 = clamp(st.drift[0] + st.spread[0] * u * Math.cos(v), -st.kick / 2, st.kick / 2), way = clamp(st.drift[1] + st.spread[1] * u * Math.sin(v), -45, 45), x = cloud[i * FIELDS];
+    out.set([z0, way, x >= 0 ? z0 + x * tan(way) : 0], i * 3);
+  }
+  return out;
 }
 function compute(n = 5000) {
   readLine();
@@ -254,11 +266,11 @@ function compute(n = 5000) {
   for (const [v, x, f] of sweep) {
     if (x >= st.table && x <= st.table + st.length && f <= st.limit) { if (run && v - run[1] < 0.15) run[1] = v; else run = [v, v]; if (!win || run[1] - run[0] > win[1] - win[0]) win = [...run]; }
   }
-  cloud = sim.cloud(shape.ride, shape.ground, inputs(st), n, seed);
+  cloud = sim.cloud(shape.ride, shape.ground, inputs(st), n, seed); lateral = sideways(n);
 }
 const quant = (a, q) => a.length ? a[Math.min(a.length - 1, Math.floor(q * a.length))] : 0;
 function results() {
-  const N = cloud.length / FIELDS, count = { good: 0, hard: 0, short: 0, long: 0, stuck: 0 }, falls = [], landed = [];
+  const N = cloud.length / FIELDS, count = { good: 0, hard: 0, short: 0, long: 0, side: 0, stuck: 0 }, falls = [], landed = [];
   for (let o = 0; o < cloud.length; o += FIELDS) { count[group(o)]++; if (cloud[o] >= 0) { falls.push(cloud[o + 2]); landed.push(o); } }
   falls.sort((a, b) => a - b);
   const mean = f => landed.reduce((s, o) => s + f(o), 0) / landed.length, mx = mean(o => cloud[o]), vx = mean(o => (cloud[o] - mx) ** 2);
@@ -271,11 +283,11 @@ function drawn() {
   return a;
 }
 // For each quantity: the middle 90% among good riders, and the share of good riders across the range of all riders.
-const RANGES = [['Speed at the lip', 'km/h', 3, 3.6, 0], ['Landing, from the lip', 'm', 0, 1, 1], ['Speed at the start', 'km/h', 6, 3.6, 1], ['Snow friction', '', 5, 1, 3], ['Air drag', 'per metre', 7, 1, 4], ['Pop height', 'cm', 8, 100, 0], ['Wind along the line', 'm/s', 9, 1, 1]];
+const RANGES = [['Speed at the lip', 'km/h', 3, 3.6, 0], ['Landing, from the lip', 'm', 0, 1, 1], ['Speed at the start', 'km/h', 6, 3.6, 1], ['Snow friction', '', 5, 1, 3], ['Air drag', 'per metre', 7, 1, 4], ['Pop height', 'cm', 8, 100, 0], ['Wind along the line', 'm/s', 9, 1, 1], ['Sideways at the landing', 'm', -1, 1, 1], ['Direction at the lip', '°', -2, 1, 1]]; // negative: from lateral
 function ranges(bins = 18) {
   return RANGES.map(([name, unit, field, scale, digits]) => {
     const all = [], good = [];
-    for (let o = 0; o < cloud.length; o += FIELDS) { const g = group(o); if (field === 3 && g === 'stuck' || field === 0 && cloud[o] < 0) continue; const v = cloud[o + field] * scale; all.push(v); if (g === 'good') good.push(v); }
+    for (let o = 0; o < cloud.length; o += FIELDS) { const g = group(o); if (field === 3 && g === 'stuck' || (field === 0 || field === -1) && !(cloud[o] >= 0 && g !== 'stuck')) continue; const v = (field < 0 ? lateral[o / FIELDS * 3 + (field === -1 ? 2 : 1)] : cloud[o + field]) * scale; all.push(v); if (g === 'good') good.push(v); }
     all.sort((a, b) => a - b); good.sort((a, b) => a - b);
     const lo = quant(all, .01), hi = quant(all, .99), n = Array(bins).fill(0), ok = Array(bins).fill(0), at = v => v < lo || v > hi || hi <= lo ? -1 : Math.min(bins - 1, Math.floor((v - lo) / (hi - lo) * bins));
     for (const v of all) if (at(v) >= 0) n[at(v)]++;
@@ -285,7 +297,7 @@ function ranges(bins = 18) {
 }
 function rangeRow(r) {
   const f = v => num(v, r.digits).replace(/^-(0(\.0+)?)$/, '$1').replace('-', '−'), place = v => num(clamp((v - r.lo) / (r.hi - r.lo) * 100, 0, 100)), [a, b] = r.good, same = !(r.hi > r.lo);
-  return `<div class="rg"><span>${r.name}</span><b>${same || f(a) === f(b) ? f(a) : `${f(a)} to ${f(b)}`} ${r.unit}</b>` + (same ? '<small>The same for every rider</small>' : `<div class="strip">${r.share.map(p => `<i style="--p:${p === null ? 0 : num(p * 100, 0)}%"${p === null ? ' class="few"' : ''}></i>`).join('')}<em style="left:${place(a)}%;right:${num(100 - place(b))}%"></em></div><small>${f(r.lo)}</small><small>${f(r.hi)}</small>`) + '</div>';
+  return `<div class="rg"><span>${r.name}</span><b>${same || f(a) === f(b) ? f(a) : `${f(a)} to ${f(b)}`}${r.unit === '°' ? '' : ' '}${r.unit}</b>` + (same ? '<small>The same for every rider</small>' : `<div class="strip">${r.share.map(p => `<i style="--p:${p === null ? 0 : num(p * 100, 0)}%"${p === null ? ' class="few"' : ''}></i>`).join('')}<em style="left:${place(a)}%;right:${num(100 - place(b))}%"></em></div><small>${f(r.lo)}</small><small>${f(r.hi)}</small>`) + '</div>';
 }
 const pc = (a, b) => { const p = a / b * 100; return p > 0 && p < 1 ? '<1%' : p < 100 && p > 99 ? '>99%' : Math.round(p) + '%'; };
 const bar = (name, share, text, c) => `<div class="bar" style="--w:${num(share * 100)}%;--c:${c}"><span>${name}</span><b>${text}</b><i></i></div>`;
@@ -315,17 +327,18 @@ function show() {
   if (load > st.load) warn.push([`${num(load)} g in the takeoff curve, over your ${num(st.load)} g limit. Lower the takeoff angle, shorten the straight part or raise the lip.`]);
   const tilt = deg(s.deck);
   $('jumpinfo').innerHTML = li([...warn, `${whole(s.fill)} m³ of packed snow to add`, ...(s.away > 5 ? [`${whole(s.away)} m³ of snow to push away`] : []), `Hill under the landing: ${num(deg(s.hillSlope))}°. Steepest 10 m on this line: ${num(hi)}°`, `Deck: ${num(st.table - s.back)} m, ${Math.abs(tilt) < 0.25 ? 'level' : `${num(Math.abs(tilt))}° ${tilt > 0 ? 'uphill' : 'downhill'}`}`, `Knuckle: ${num(Math.abs(s.lipY - s.kn), 2)} m ${s.kn > s.lipY ? 'above' : 'below'} the lip`, `Takeoff curve: ${num(s.T)} m long, radius about ${num(s.curve, 0)} m, ${num(load)} g on the legs`]);
-  $('outcomes').innerHTML = GROUPS.filter(g => g[0] !== 'stuck' || R.count.stuck).map(g => bar(g[1], R.count[g[0]] / R.N, pc(R.count[g[0]], R.N), g[2])).join('') + `<p class="note">${whole(R.N)} simulated riders.</p>`;
+  const off = []; for (let i = 0; i < R.N; i++) if (cloud[i * FIELDS] >= 0 && cloud[i * FIELDS + 3] > 0) off.push(Math.abs(lateral[i * 3 + 2])); off.sort((a, b) => a - b);
+  $('outcomes').innerHTML = GROUPS.filter(g => g[0] !== 'stuck' && g[0] !== 'side' || R.count[g[0]]).map(g => bar(g[1], R.count[g[0]] / R.N, pc(R.count[g[0]], R.N), g[2])).join('') + `<p class="note">${whole(R.N)} simulated riders.</p>` + (off.length > 20 ? `<p class="note">Sideways, 95% land within ±${num(quant(off, .95))} m of the centre line and 99% within ±${num(quant(off, .99))} m. The landing is ${num(st.width)} m wide, so ±${num(st.width / 2)} m.</p>` : '');
   $('drivers').innerHTML = R.falls.length > 20 ? FACTORS.map((f, i) => [f[0], R.r2[i] / R.total]).sort((a, b) => b[1] - a[1]).map(([n, r]) => bar(n, r, pc(r, 1), 'light-dark(#6a4ba3,#a88be0)')).join('') : '<p>Too few riders land to tell.</p>';
   $('impact').innerHTML = R.falls.length ? li([`Typical rider: like dropping <b>${num(quant(R.falls, .5))} m</b> onto flat ground`, `Hardest 5%: more than <b>${num(quant(R.falls, .95))} m</b>`, `Typical time in the air: ${num(Math.max(0, s.nominal[1]))} s`]) : li([['Nobody lands on this line.']]);
-  $('goodnote').textContent = R.count.good ? `${whole(R.count.good)} of ${whole(R.N)} riders (${pc(R.count.good, R.N)}) land between the knuckle and the end of the landing, at ${num(st.limit, 2)} m impact or less. The numbers are the middle 90% of those riders.` : `No rider lands between the knuckle and the end of the landing at ${num(st.limit, 2)} m impact or less, so there is no acceptable range.`;
+  $('goodnote').textContent = R.count.good ? `${whole(R.count.good)} of ${whole(R.N)} riders (${pc(R.count.good, R.N)}) land between the knuckle and the end of the landing, inside its width, at ${num(st.limit, 2)} m impact or less. The numbers are the middle 90% of those riders.` : `No rider lands between the knuckle and the end of the landing, inside its width, at ${num(st.limit, 2)} m impact or less, so there is no acceptable range.`;
   $('ranges').innerHTML = R.count.good ? ranges().map(rangeRow).join('') : ''; $('rangekey').hidden = !R.count.good;
   $('undo').disabled = !undo.length;
   document.querySelectorAll('input[data-k]').forEach(i => { const k = i.dataset.k; if (k === 'lip') i.max = Math.floor(prof.len - st.table - st.length - 4); if (k === 'inrun') i.max = shape.lip; i.value = +getv(k).toFixed(CTL[k][5]); });
   document.querySelectorAll('#presets button').forEach(b => { const on = st.preset === b.textContent; b.setAttribute('aria-pressed', on); b.style.borderColor = on ? 'var(--hot)' : ''; });
   paint();
 }
-const solid = () => step === 'jump' && look.solid;
+const solid = () => (step === 'jump' || step === 'ride') && look.solid;
 function paint() { if (step === 'map') drawMap(); else if (solid()) drawSolid(); else drawSide(); }
 
 // ---- Map ----
@@ -426,7 +439,8 @@ function drawSolid() {
   if (viewer === undefined) viewer = window.view3d(box);
   if (!viewer) { tip('This browser cannot show 3D.'); return; }
   const s = shape, lip = s.L * DX, kx = st.table, ex = kx + st.length;
-  if (built?.shape !== s) {
+  const mode = step + (step === 'ride' && look.good);
+  if (built?.shape !== s || built.mode !== mode || built.cloud !== cloud) {
     const a = Math.max(0, s.L - Math.round((s.reach + 10) / DX)), b = Math.min(prof.n, s.L + Math.round((ex + st.runout / 2 + 8) / DX)), skip = Math.ceil((b - a) * COLS / 62000), rows = Math.floor((b - a) / skip) + 1;
     let tall = 0, floor = 1e9; for (let i = a; i <= b; i++) tall = Math.max(tall, surface(i) - prof.y[i]);
     const reach = Math.min(HALF, Math.ceil(Math.max(st.kick, st.width) / 2 + tall + 5)), c0 = (HALF - reach) / CROSS, cols = 2 * reach / CROSS + 1, h = new Float32Array(rows * cols), made = new Float32Array(rows * cols);
@@ -435,16 +449,24 @@ function drawSolid() {
     const top = x => surface(clamp(Math.round((lip + x) / DX), 0, prof.n)) + 0.03, deck = x => x < s.back ? Math.min(top(x), s.deckY + 0.03) : top(x), k = st.kick / 2, w = st.width / 2, edge = (from, to, z, f) => Array.from({ length: Math.max(2, Math.ceil((to - from) / 0.5) + 1) }, (_, i, n = Math.max(1, Math.ceil((to - from) / 0.5))) => { const x = from + (to - from) * i / n; return [x, f(x), z]; });
     const tubes = [-1, 1].flatMap(d => [[edge(-s.reach, 0, d * k, top), .07, INK], [edge(0, ex, d * w, deck), .07, INK]]);
     for (const [x, half, f] of [[0, k, top], [kx, w, top], [ex, w, top]]) tubes.push([[[x, f(x), -half], [x, f(x), half]], .07, INK]);
-    if (s.nominal[3] > 0) { // the typical rider's centre line, to the landing or the edge of the model
+    const crowd = [];
+    if (step === 'ride') for (const i of drawn()) {
+      const o = i * FIELDS; if (!(cloud[o + 3] > 0)) continue;
+      const good = group(o) === 'good', t = cloud[o] < 0 ? 5 : cloud[o + 1], n = Math.ceil(t / 0.1) + 1, tr = sim.trace(launch(s, cloud[o + 3], cloud[o + 8], cloud[o + 9], cloud[o + 7]), 5, Math.max(2, Math.round(5 / 0.1) + 1)), line = [], way = tan(lateral[i * 3 + 1]), at = (x, y) => [x, y, lateral[i * 3] + x * way];
+      for (let q = 0; q < n && q < 51; q++) { const x = tr[q * 2]; if (cloud[o] >= 0 && x > cloud[o] || lip + x > b * DX) break; line.push(at(x, s.lipY + tr[q * 2 + 1])); }
+      if (cloud[o] >= 0 && lip + cloud[o] <= b * DX) line.push(at(cloud[o], top(cloud[o])));
+      if (line.length > 1) crowd.push([line, .035, good ? INK : RED]);
+      if (cloud[o] >= 0 && lip + cloud[o] <= b * DX) { const p = line.at(-1); crowd.push([[p, [p[0], p[1] + .12, p[2]]], .16, good ? INK : RED]); }
+    } else if (s.nominal[3] > 0) { // the typical rider's centre line, to the landing or the edge of the model
       const tr = sim.trace(launch(s, s.nominal[3], st.mean[3], st.mean[4], st.mean[2]), 5, 120), line = [];
       for (let i = 0; i < 120; i++) { const x = tr[i * 2]; if (s.nominal[0] >= 0 && x > s.nominal[0] || lip + x > b * DX) break; line.push([x, s.lipY + tr[i * 2 + 1], 0]); }
       if (s.nominal[0] >= 0) line.push([s.nominal[0], top(s.nominal[0]), 0]); if (line.length > 1) tubes.push([line, .13, RED]);
     }
     const pz = k + 1.2, py = deck(s.back + .5); // a person 1.75 m tall on the deck beside the takeoff, for scale
     if (w > k + 1.4) tubes.push([[[s.back + .5, py, pz], [s.back + .5, py + 1.45, pz]], .2, INK], [[[s.back + .5, py + 1.5, pz], [s.back + .5, py + 1.75, pz]], .13, INK]);
-    viewer.set({ rows, cols, x: r => (a + r * skip - s.L) * DX, z: q => q * CROSS - reach, h: (r, q) => h[r * cols + q], colour: (r, q) => { const v = made[r * cols + q]; if (v < -.03) return CUT; const f = clamp(v / .3, 0, 1); return LILAC.map((l, i) => l + (WHITE[i] - l) * f); }, floor: floor - .5 }, tubes);
+    viewer.set({ rows, cols, x: r => (a + r * skip - s.L) * DX, z: q => q * CROSS - reach, h: (r, q) => h[r * cols + q], colour: (r, q) => { const v = made[r * cols + q]; if (v < -.03) return CUT; const f = clamp(v / .3, 0, 1); return LILAC.map((l, i) => l + (WHITE[i] - l) * f); }, floor: floor - .5 }, tubes, crowd);
     const mid = (ex - s.reach) / 2;
-    built = { shape: s, target: [mid, top(mid) - 2.5, 0], size: Math.max(22, ex + s.reach + 6), names: [[[-Math.min(2, s.reach / 2), top(-Math.min(2, s.reach / 2)), -k], `Takeoff ${num(st.kick)} m wide`], [[kx + st.length * .7, top(kx + st.length * .7), w], `Landing ${num(st.width)} m wide`], [[kx, top(kx), -w], 'Knuckle']] };
+    built = { shape: s, mode, cloud, target: [mid, top(mid) - 2.5, 0], size: Math.max(22, ex + s.reach + 6), names: [[[-Math.min(2, s.reach / 2), top(-Math.min(2, s.reach / 2)), -k], `Takeoff ${num(st.kick)} m wide`], [[kx + st.length * .7, top(kx + st.length * .7), w], `Landing ${num(st.width)} m wide`], [[kx, top(kx), -w], 'Knuckle']] };
   }
   viewer.draw({ target: built.target, yaw: cam.yaw, pitch: cam.pitch, dist: built.size * 1.3 / cam.zoom });
   const put = []; // labels, moved up where they would overlap
@@ -506,7 +528,7 @@ function drawSide() {
   const rg = frozen || (all ? [0, prof.len] : window_(Math.max(0, lip - Math.max(s.reach, 8) - 6), Math.min(prof.len, lip + st.table + st.length + Math.max(8, st.runout / 2) + 4)));
   const k = W / (rg[1] - rg[0]), i0 = Math.floor(rg[0] / DX), i1 = Math.min(prof.n, Math.ceil(rg[1] / DX));
   let hi = -1e9, lo = 1e9; for (let i = i0; i <= i1; i++) { hi = Math.max(hi, surface(i)); lo = Math.min(lo, prof.y[i]); }
-  hi = Math.max(hi + (all ? 0 : 1), all ? -1e9 : s.lipY + 5) + (step !== 'slope' && W < 640 ? 76 : 30) / k; lo -= (all ? 34 : 84) / k;
+  hi = Math.max(hi + (all ? 0 : 1), all ? -1e9 : s.lipY + 5) + (step !== 'slope' && W < 640 ? step === 'ride' ? 126 : 76 : 30) / k; lo -= (all ? 34 : 84) / k;
   if (frozen?.y) [lo, hi] = frozen.y;
   const H = clamp((hi - lo) * k, 200, 640); sc = { k, x0: rg[0], hi, rg, y: [lo, hi] };
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
@@ -575,7 +597,7 @@ svg.addEventListener('pointermove', e => {
   if (step !== 'ride') return;
   const m = p[0] / sc.k + sc.x0 - shape.lip; let best = 1.5, was = pick; pick = -1;
   for (const r of drawn()) { const d = Math.abs(cloud[r * FIELDS] - m); if (cloud[r * FIELDS] >= 0 && d < best) { best = d; pick = r; } }
-  if (pick !== was) { const o = pick * FIELDS; tip(pick < 0 ? '' : `This rider: ${kmh(cloud[o + 3])} km/h at the lip, lands ${num(cloud[o])} m out, impact like a ${num(cloud[o + 2])} m drop`); drawSide(); }
+  if (pick !== was) { const o = pick * FIELDS; tip(pick < 0 ? '' : `This rider: ${kmh(cloud[o + 3])} km/h at the lip, lands ${num(cloud[o])} m out, ${num(Math.abs(lateral[pick * 3 + 2]))} m to the ${lateral[pick * 3 + 2] < 0 ? 'left' : 'right'}, impact like a ${num(cloud[o + 2])} m drop`); drawSide(); }
 });
 svg.addEventListener('pointerleave', () => { if (!grab && (step === 'jump' || step === 'slope')) { picked = -1; tip(''); drawSide(); }
   if (!grab && pick >= 0) { pick = -1; tip(''); drawSide(); } });
@@ -606,12 +628,12 @@ function refresh(n = 5000) {
 function keys() {
   const key = a => a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
   const hills = [['#facd5a', '10–18°'], ['#ee803c', '18–25°'], ['#c9330f', 'over 25°']];
-  $('keys').innerHTML = key({ map: [...(look.steep ? hills : []), ...(look.base === 'relief' ? [['#3a5c4e', 'trees or buildings']] : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ...(look.solid ? [['#c9330f', 'typical rider'], ['#20152f', 'person 1.75 m tall, for scale']] : [['#3a2a57', 'ground'], ...hills])], ride: [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`], ['#2f2147', 'good landing'], ...(look.good ? [] : [['#c9330f', 'short, hard or too far']])] }[step]) + (step === 'jump' && !look.solid ? '<span>Dashed: the typical rider</span>' : '') + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
+  $('keys').innerHTML = key({ map: [...(look.steep ? hills : []), ...(look.base === 'relief' ? [['#3a5c4e', 'trees or buildings']] : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ...(look.solid ? [['#c9330f', 'typical rider'], ['#20152f', 'person 1.75 m tall, for scale']] : [['#3a2a57', 'ground'], ...hills])], ride: [...(look.solid ? [] : [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`]]), ['#2f2147', 'good landing'], ...(look.good ? [] : [['#c9330f', 'short, hard, too far or off the side']])] }[step]) + (step === 'jump' && !look.solid ? '<span>Dashed: the typical rider</span>' : '') + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
 }
 function stage() {
   cv.hidden = step !== 'map'; $('zoom').hidden = step === 'slope'; $('zoom').classList.toggle('flat', step !== 'map'); $('side').toggleAttribute('hidden', step === 'map' || solid());
-  $('sub').textContent = solid() ? 'Drag to turn the jump, pinch or scroll to zoom. Change the shape with the values below.' : STEPS[step][2];
-  $('solid').hidden = $('names').hidden = !solid(); $('looks').hidden = step !== 'map'; $('filter').hidden = step !== 'ride'; $('views').hidden = step !== 'jump';
+  $('sub').textContent = solid() ? 'Drag to turn the jump, pinch or scroll to zoom.' + (step === 'jump' ? ' Change the shape with the values below.' : ' Dots mark where riders land.') : STEPS[step][2];
+  $('solid').hidden = $('names').hidden = !solid(); $('looks').hidden = step !== 'map'; $('filter').hidden = step !== 'ride'; $('views').hidden = step !== 'jump' && step !== 'ride';
 }
 function go(name, push = true) {
   step = STEPS[name] ? name : 'map'; drawing = 0; pick = -1; tip('');
@@ -638,7 +660,8 @@ function setup() {
     i.onchange = () => { if (i.type === 'range') refresh(); else apply(); last = ''; };
   });
   $('asm').innerHTML = '<span></span><small>Typical</small><small>Varies by ±</small>' + FACTORS.map((f, i) => `<label for="m${i}">${f[0]}<small>${f[1]}</small></label><input id="m${i}" type="number" step="any" data-a="mean" data-i="${i}"><input id="d${i}" type="number" step="any" min="0" data-a="sd" data-i="${i}" aria-label="${f[0]}, variation">`).join('');
-  document.querySelectorAll('#asm input').forEach(i => { i.onchange = () => { const v = parseFloat(i.value), k = +i.dataset.i; if (!Number.isFinite(v)) { fillAsm(); return; } remember(); st[i.dataset.a][k] = (i.dataset.a === 'sd' || k < 4 ? Math.max(0, v) : v) / (k === 3 ? 100 : 1); fillAsm(); refresh(); }; });
+  $('asm').innerHTML += LATERAL.map((f, i) => `<label for="m${i + 5}">${f[0]}<small>${f[1]}</small></label><input id="m${i + 5}" type="number" step="any" data-a="drift" data-i="${i}"><input id="d${i + 5}" type="number" step="any" min="0" data-a="spread" data-i="${i}" aria-label="${f[0]}, variation">`).join('');
+  document.querySelectorAll('#asm input').forEach(i => { i.onchange = () => { const v = parseFloat(i.value), k = +i.dataset.i; if (!Number.isFinite(v)) { fillAsm(); return; } remember(); st[i.dataset.a][k] = (i.dataset.a === 'sd' || i.dataset.a === 'spread' || i.dataset.a === 'mean' && k < 4 ? Math.max(0, v) : v) / (k === 3 ? 100 : 1); fillAsm(); refresh(); }; });
   $('draw').onclick = () => { drawing = 1; tip('Tap where riders start, high on the hill.'); drawMap(); };
   $('whole').onclick = () => { const x = (st.a[0] + st.b[0]) / 2, y = (st.a[1] + st.b[1]) / 2, r = SIZE / 2; fitTo(x - r, y - r, x + r, y + r); view.k = Math.max(cv.clientWidth, cv.clientHeight) / SIZE; view.x = cv.clientWidth / 2 - x * view.k; view.y = cv.clientHeight / 2 - y * view.k; drawMap(); };
   $('sample').onclick = () => { remember(); drawing = 0; st = structuredClone(START); fillAsm(); refresh(); fitLine(); drawMap(); };
@@ -678,7 +701,7 @@ async function start(kept) {
     kept.st = { ...kept.st, a: to(kept.st.a), b: to(kept.st.b), place: HILL.place };
   }
   if (kept?.st && kept.st.place !== HILL.place) { moved = true; kept.st = { ...kept.st, ...structuredClone(EXAMPLE), place: HILL.place }; } // a plan from another hill keeps its settings
-  if (kept?.st) kept.st = { steep: START.steep, aim: START.aim, kick: START.kick, ...kept.st };
+  if (kept?.st) kept.st = { steep: START.steep, aim: START.aim, kick: START.kick, drift: [...START.drift], spread: [...START.spread], ...kept.st };
   const old = valid(kept?.st); if (old) st = kept.st;
   try {
     [sim, hill] = await Promise.all([loadSim(), loadHill()]);
