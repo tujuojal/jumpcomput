@@ -6,7 +6,8 @@ Serve this folder with any static web server. There is no build step.
 - `app.js`: the page's logic. `flight.js`: the simulator from `../sim`. `view3d.js`: a small WebGL viewer for the 3D model.
 - `terrain.js`: reads an imported terrain file (XYZ/CSV, ASCII grid, GeoTIFF, LandXML TIN, DXF, LAS) and returns it as a correction to the survey ground. It tries ETRS-TM35FIN and ETRS-GK19 to GK31, with either axis order, and uses the one that lands on the hill. `delaunator.js` is Delaunator 5.0.1 by Mapbox (ISC licence), used to join points.
 - Snow volume: `section()` in `app.js` gives the finished surface across the line on the real ground (level top, 45° banks). The volume and the 3D model both use it.
-- `hill.js`: the hill: name, landmarks, example line, 1000 × 1000 bare-ground heights 2 m apart (gzipped differences in 2 cm steps). Ground: National Land Survey of Finland, Elevation model 2 m, CC BY 4.0, fetched December 2026.
-- `map/`: topographic map (0.5 m per pixel, 0.25 m for the middle 1 km) and aerial photo (0.5 m) of the same square. Source: National Land Survey of Finland, layers `maastokartta` and `ortokuva` in ETRS-TM35FIN, CC BY 4.0, fetched December 2026.
+- `hills/`: one file per hill, loaded when it is chosen: name, example plan, picture tiles, and 1000 × 1000 bare-ground heights 2 m apart (gzipped differences in 2 cm steps). `list.js` names them; the first is the default. To add a hill, add its file, its pictures and a line in `list.js`. Ground: National Land Survey of Finland, Elevation model 2 m, CC BY 4.0, fetched December 2026.
+- `map/<place>/` (Laajavuori: `map/`): topographic map and aerial photo of the same square, 0.5 m per pixel (Laajavuori's map also has 0.25 m for the middle 1 km). Source: National Land Survey of Finland, layers `maastokartta` and `ortokuva` in ETRS-TM35FIN, CC BY 4.0, fetched December 2026.
+- A visitor can also open a hill from their own file: `readHill()` in `terrain.js`. It and imported ground are kept in IndexedDB (`jumpterrain`).
 
 The rider ranges are assumptions, and the survey ground is without snow. Do not build a real jump from this.

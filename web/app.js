@@ -1,15 +1,16 @@
 {
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const DX = 0.25, BASE = 0.5, FIELDS = 10, SIZE = HILL.size, MPP = HILL.metres;
-const EXAMPLE = HILL.example;
+const DX = 0.25, BASE = 0.5, FIELDS = 10, SIZE = 1000, MPP = 2; // every hill is a square of 1000 heights 2 m apart
+const HOME = HILLS[0].place;
+let HILL = null; // the open hill, from hills/ or from the visitor's own file
 // rise: knuckle height compared with the lip. fall: the hardest typical landing when looking for the least snow.
 const PRESETS = {
   Small: { height: 1.1, angle: 8, straight: 0.5, back: 0.5, step: 0.3, table: 4, rise: -0.3, round: 2, length: 10, aim: 40, fall: 0.6, runout: 6, kick: 5, width: 8 },
   Medium: { height: 3, angle: 20, straight: 0.5, back: 1, step: 0.5, table: 9, rise: -0.3, round: 3, length: 17, aim: 40, fall: 0.9, runout: 10, kick: 5, width: 10 },
   Large: { height: 6.4, angle: 30, straight: 0.5, back: 1, step: 0.8, table: 12, rise: 0.2, round: 4, length: 24, aim: 25, fall: 1.4, runout: 14, kick: 5, width: 14 },
 };
-const START = { ...EXAMPLE, lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, kick: 5, width: 8, smooth: 1,
-  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: HILL.place, preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], drift: [0, 0], spread: [0.5, 2], version: 4 };
+const BLANK = { lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, kick: 5, width: 8, smooth: 1,
+  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: '', preset: 'Medium', mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], drift: [0, 0], spread: [0.5, 2], version: 4 };
 const STEPS = {
   map: ['Pick the spot', 'Pick a line down the hill', 'Start is the highest place riders could drop in. Finish is where they have slowed down again after landing.'],
   slope: ['Read the slope', 'See how steep it is', 'The hill along your line at true scale. The colour of the ground shows the steepness.'],
@@ -20,8 +21,7 @@ const FACTORS = [['Snow friction', '', 3], ['Speed at the start', 'm/s', 1], ['A
 const LATERAL = [['Sideways at the lip', 'm, + is right'], ['Direction at the lip', '°, + is right']]; // drift: typical, spread: sd
 const GROUPS = [['good', 'Good landing', 'var(--ok)'], ['hard', 'On the landing, but too hard', 'var(--hot)'], ['short', 'Short, on the table', 'var(--hot)'], ['long', 'Too far, past the landing', 'var(--hot)'], ['side', 'Off the side of the landing', 'var(--hot)'], ['stuck', 'Too slow to reach the lip', 'var(--soft)']];
 
-Object.assign(START, HILL.plan); // the hill's own example jump
-let st = structuredClone(START), step = 'map', undo = [], hill, blurred, relief, slopes, sim, prof, shape, cloud, lateral, sweep, win, survey, fine = null, detail, frozen = null, drawing = 0, seed = 1, pick = -1;
+let START = BLANK, st = null, step = 'map', undo = [], hill, blurred, relief, slopes, sim, prof, shape, cloud, lateral, sweep, win, survey, fine = null, detail, frozen = null, drawing = 0, seed = 1, pick = -1;
 const kmh = v => Math.round(v * 3.6), deg = m => Math.atan(m) * 180 / Math.PI, tan = d => Math.tan(d * Math.PI / 180);
 const num = (v, d = 1) => v.toFixed(d), whole = v => Math.round(v).toLocaleString('en');
 
@@ -51,14 +51,14 @@ async function unzip(text) {
   const z = Uint8Array.from(atob(text), c => c.charCodeAt(0));
   return new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
-async function loadHill() {
-  const raw = await unzip(HILL.data);
+async function loadHill(from) {
+  const raw = await unzip(from.data);
   const n = SIZE * SIZE, h = new Float32Array(n);
   let first = 0;
   for (let y = 0, i = 0; y < SIZE; y++) for (let x = 0, v = 0; x < SIZE; x++, i++) {
     const d = (raw[i] | raw[i + n] << 8) << 16 >> 16;
     if (x) v += d; else v = first += d;
-    h[i] = v * HILL.step;
+    h[i] = (from.low ?? 0) + v * from.step;
   }
   return h;
 }
@@ -89,6 +89,7 @@ function patch(x, y, field = 'd') {
   return (f[k] * (1 - p) + f[k + 1] * p) * (1 - q) + (f[k + fine.w] * (1 - p) + f[k + fine.w + 1] * p) * q;
 }
 const ground = (x, y) => sample(survey, x, y) + patch(x, y);
+const mapLook = () => HILL.tiles ? look.base : 'relief';
 const smoothing = () => fine ? st.smooth : SMOOTH;
 // Everything that follows from the ground: heights for the maps, and pictures of them.
 function layGround() {
@@ -114,6 +115,7 @@ function drawRelief() {
     const s = deg(Math.hypot(bx, by));
     q[e] = s > 25 ? 201 : s > 18 ? 238 : 250; q[e + 1] = s > 25 ? 51 : s > 18 ? 128 : 205; q[e + 2] = s > 25 ? 15 : s > 18 ? 60 : 90; q[e + 3] = s > 10 ? 255 : 0;
     if (Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + SIZE, SIZE * SIZE - 1)] / 10) || Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + 1, SIZE * SIZE - 1)] / 10)) c3 = c3.map(v => v * 0.86);
+    if (HILL.own && !patch(x + 0.5, y + 0.5, 'blend')) { c3 = [214, 204, 226]; q[e + 3] = 0; } // nothing is known here
     p[e] = c3[0]; p[e + 1] = c3[1]; p[e + 2] = c3[2]; p[e + 3] = 255;
   }
   g.putImageData(im, 0, 0); steepness.getContext('2d').putImageData(im2, 0, 0);
@@ -332,7 +334,7 @@ function show() {
   const fits = prof.len < room(st) + 14 ? [['Too short for this jump. Make the line longer.']] : [];
   $('mapinfo').innerHTML = li([`${whole(prof.len)} m long, ${whole(drop)} m drop`, `${num(deg(drop / prof.len), 0)}° on average`, ...fits]);
   showGround();
-  $('slopeinfo').innerHTML = li([`${whole(drop)} m drop over ${whole(prof.len)} m`, `Steepest 10 m: ${num(hi, 0)}°`, `Flattest 10 m: ${num(lo, 0)}°`, ...(lo < 4 ? [['Nearly flat in places. Riders may stop there.']] : []), `${fine ? 'Survey' : 'Ground'} heights are ${num(MPP, 0)} m apart and smoothed over about ${SMOOTH} m, so smaller bumps don’t show.`, ...(fine ? [`${pc2(prof.fine)} of this line uses ${fine.info.name}, ${num(fine.info.step, 1)} m apart and smoothed over about ${num(st.smooth, 1)} m.`] : [])]);
+  $('slopeinfo').innerHTML = li([`${whole(drop)} m drop over ${whole(prof.len)} m`, `Steepest 10 m: ${num(hi, 0)}°`, `Flattest 10 m: ${num(lo, 0)}°`, ...(lo < 4 ? [['Nearly flat in places. Riders may stop there.']] : []), ...(HILL.own ? [] : [`${fine ? 'Survey' : 'Ground'} heights are ${num(MPP, 0)} m apart and smoothed over about ${SMOOTH} m, so smaller bumps don’t show.`]), ...(fine ? [`${pc2(prof.fine)} of this line uses ${fine.info.name}, ${num(fine.info.step, 1)} m apart and smoothed over about ${num(st.smooth, 1)} m.`] : [])]);
   const load = s.nominal[4], warn = [];
   if (prof.len < s.lip + st.table + st.length + st.runout / 2) warn.push(['This jump does not fit on the line. Make the line longer or the jump smaller.']);
   if (stops) warn.push(['Riders stop before the lip. Use a longer in-run or make the lip lower.']);
@@ -369,7 +371,7 @@ function fitLine() { const p = 45; fitTo(Math.min(st.a[0], st.b[0]) - p, Math.mi
 const look = { base: 'map', steep: false, good: false, solid: false }, images = new Map();
 try { const l = JSON.parse(localStorage.getItem('jumplook1')); if (['map', 'photo', 'relief'].includes(l?.base)) Object.assign(look, { base: l.base, steep: !!l.steep, good: !!l.good, solid: !!l.solid }); } catch {}
 function picture(name) {
-  if (!images.has(name)) { const im = new Image(); im.onload = () => { if (step === 'map' && relief) drawMap(); }; im.src = `map/${name}.webp`; images.set(name, im); }
+  if (!images.has(name)) { const im = new Image(); im.onload = () => { if (step === 'map' && relief) drawMap(); }; im.src = name; images.set(name, im); }
   const im = images.get(name); return im.complete && im.naturalWidth ? im : null;
 }
 function drawTiles(g, w, h, scale) { // scale: screen pixels per height pixel
@@ -377,10 +379,10 @@ function drawTiles(g, w, h, scale) { // scale: screen pixels per height pixel
     const l = Math.round((view.x + x * view.k) * devicePixelRatio) / devicePixelRatio, t = Math.round((view.y + y * view.k) * devicePixelRatio) / devicePixelRatio; // whole pixels, so no seams
     const r = Math.round((view.x + (x + size) * view.k) * devicePixelRatio) / devicePixelRatio, b = Math.round((view.y + (y + size) * view.k) * devicePixelRatio) / devicePixelRatio;
     if (r < 0 || b < 0 || l > w || t > h) return;
-    const im = picture(name); if (im) g.drawImage(im, l, t, r - l, b - t);
+    const im = picture(`${HILL.pictures}/${name}.webp`); if (im) g.drawImage(im, l, t, r - l, b - t);
   };
-  put(look.base, 0, 0, SIZE);
-  for (const v of HILL.tiles[look.base]) if (scale > v.over) for (let i = 0; i < v.n; i++) for (let j = 0; j < v.n; j++) put(`${v.name}-${i}-${j}`, v.at + i * v.size, v.at + j * v.size, v.size);
+  put(mapLook(), 0, 0, SIZE);
+  for (const v of HILL.tiles[mapLook()]) if (scale > v.over) for (let i = 0; i < v.n; i++) for (let j = 0; j < v.n; j++) put(`${v.name}-${i}-${j}`, v.at + i * v.size, v.at + j * v.size, v.size);
 }
 function setLook(change) {
   Object.assign(look, change); try { localStorage.setItem('jumplook1', JSON.stringify(look)); } catch {}
@@ -393,15 +395,15 @@ function drawMap() {
   view.k = clamp(view.k, Math.max(w, h) / SIZE, 14); view.x = clamp(view.x, w - SIZE * view.k, 0); view.y = clamp(view.y, h - SIZE * view.k, 0);
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.imageSmoothingQuality = 'high';
   g.drawImage(relief, view.x, view.y, SIZE * view.k, SIZE * view.k);
-  if (look.base !== 'relief') drawTiles(g, w, h, view.k * d);
+  if (mapLook() !== 'relief') drawTiles(g, w, h, view.k * d);
   if (detail) {
     const x = view.x + (fine.x0 - fine.s / 2) * view.k, y = view.y + (fine.y0 - fine.s / 2) * view.k, W = fine.w * fine.s * view.k, H = fine.h * fine.s * view.k;
-    if (look.base === 'relief') g.drawImage(detail, x, y, W, H);
+    if (mapLook() === 'relief') g.drawImage(detail, x, y, W, H);
     g.strokeStyle = '#2f2147'; g.lineWidth = 2; g.setLineDash([8, 6]); g.strokeRect(x, y, W, H); g.setLineDash([]);
   }
-  if (look.steep) { g.globalAlpha = { map: 0.7, photo: 0.45, relief: 0.6 }[look.base]; g.globalCompositeOperation = look.base === 'map' ? 'multiply' : 'source-over'; g.drawImage(slopes, view.x, view.y, SIZE * view.k, SIZE * view.k); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+  if (look.steep) { g.globalAlpha = { map: 0.7, photo: 0.45, relief: 0.6 }[mapLook()]; g.globalCompositeOperation = mapLook() === 'map' ? 'multiply' : 'source-over'; g.drawImage(slopes, view.x, view.y, SIZE * view.k, SIZE * view.k); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
   const text = (s, x, y, big) => { g.font = `600 ${big ? 17 : 15}px Barlow, sans-serif`; g.lineWidth = 4; g.strokeStyle = '#fff'; g.lineJoin = 'round'; g.strokeText(s, x, y); g.fillStyle = '#20152f'; g.fillText(s, x, y); };
-  if (look.base === 'relief') for (const [name, at] of HILL.marks) { const [x, y] = toPx(at); g.fillStyle = '#20152f'; g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 5); g.lineTo(x - 7, y + 5); g.fill(); text(name, x + 11, y + 5); }
+  if (mapLook() === 'relief') for (const [name, at] of HILL.marks ?? []) { const [x, y] = toPx(at); g.fillStyle = '#20152f'; g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 5); g.lineTo(x - 7, y + 5); g.fill(); text(name, x + 11, y + 5); }
   const a = toPx(st.a), b = toPx(st.b);
   if (drawing !== 1) {
     const along = m => { const t = m / prof.len; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
@@ -642,6 +644,9 @@ const put = (k, v) => { if (k === 'land') st.length = clamp(lengthFor(st, v), 4,
 const ctl = (k, at = '') => { const [name, a, b, s, u] = CTL[k], q = `data-k="${k}" min="${a}" max="${b}"`; return `<div class="ctl"><label for="n-${k}${at}">${name}</label><span><input id="n-${k}${at}" type="number" step="any" ${q}>${u}</span><input id="i-${k}${at}" type="range" step="${s}" ${q} aria-label="${name}"></div>`; };
 function remember() { const j = JSON.stringify(st); if (undo.at(-1) !== j) undo.push(j); if (undo.length > 50) undo.shift(); }
 const pack = () => ({ st, step });
+// The plan is kept twice: as the latest, and as this hill's own.
+function keep() { if (!HILL) return; try { const t = JSON.stringify(pack()); localStorage.setItem('jumpplan1', t); localStorage.setItem('jumpplan1:' + st.place, t); } catch {} window.claude?.hot?.snapshot?.(pack); }
+const keptPlan = place => { try { return JSON.parse(localStorage.getItem('jumpplan1' + (place ? ':' + place : ''))); } catch { return null; } };
 // ---- Imported ground. It stays in this browser: in memory, and in IndexedDB for the next visit. ----
 const pc2 = v => v > 0.995 ? 'All' : `${Math.round(v * 100)}%`;
 function store(mode, f) {
@@ -652,7 +657,66 @@ function store(mode, f) {
     } catch { done(null); }
   });
 }
+function showHill(error = '') {
+  const own = HILL.own; document.title = `${HILL.name}: jump planner`; $('where').textContent = HILL.name; $('hill-msg').textContent = error; $('b-map').hidden = $('b-photo').hidden = $('ground').hidden = !!own;
+  $('hill').innerHTML = HILLS.map(h => `<option value="${h.place}">${h.name}</option>`).join('') + (mine ? '<option value="own"></option>' : ''); if (mine) $('hill').lastChild.textContent = mine.name; $('hill').value = HILL.place;
+  $('b-relief').setAttribute('aria-pressed', mapLook() === 'relief'); cv.setAttribute('aria-label', `Map of ${HILL.name} with the chosen line`);
+  const f = own && fine.info; $('hill-info').innerHTML = f ? li([`${f.kind}, ${num(f.area / 1e4, 1)} ha at ${num(f.step, 1)} m spacing`, ...(prof.fine > 0.995 ? [] : [[`Only ${pc2(prof.fine)} of the line is inside the file. The rest of the ground is a guess.`]]), ...(HILL.cut ? ['The file is larger than 2 km, so only the 2 km in the middle is used.'] : []), ...(f.warn ? [[f.warn]] : []), ...(HILL.lost ? [['Too large to keep in this browser. Open it again next time.']] : [])]) : '';
+}
+let mine = null, turn = 0; // the visitor's own hill, if any; and the latest request to open one
+const script = src => new Promise((ok, no) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = () => no(Error('Could not load ' + src)); document.head.append(e); });
+// Opens a hill with a plan for it: the given one, else the one kept in this browser, else the hill's example.
+async function openHill(place, plan = keptPlan(place)) {
+  const now = ++turn; let next, ground, had;
+  if (place === 'own') { next = { ...mine, own: true, place: 'own' }; ground = mine.survey; had = mine.fine; }
+  else {
+    if (!(LOADED[place])) { await script(`hills/${place}.js`); LOADED[place] = window.HILL; }
+    next = LOADED[place];
+    const got = await Promise.all([loadHill(next), Promise.race([store('readonly', s => s.get(place)), new Promise(r => setTimeout(r, 1500))])]); ground = got[0]; had = got[1]?.value ?? null;
+  }
+  if (now !== turn) return; // another hill was chosen meanwhile
+  HILL = next; survey = ground; fine = had; undo = []; images.clear(); pick = -1; drawing = 0; frozen = null; zoom.all = false; zoom.k = 1; zoom.mid = 0.5;
+  layGround();
+  START = { ...BLANK, a: [450, 500], b: [550, 500], place, ...structuredClone(HILL.plan ?? {}) };
+  const ready = upgrade(plan); st = ready ?? structuredClone(START);
+  if (!ready && !HILL.plan) { if (!findLine((x, y) => patch(x, y, 'blend') > 127)) tip('No good line was found by itself. Draw one.'); START = structuredClone(st); }
+  readLine(); if (ready?.fresh) { delete st.fresh; placeJump(); } fillAsm(); compute();
+}
+// Looks for a line where a medium jump works: straight down, 10 to 20 degrees on average, inside the allowed area.
+function findLine(allowed) {
+  let r = 7; const rnd = () => (r = r * 48271 % 2147483647) / 2147483647, all = [];
+  for (let k = 0; k < 6000; k++) {
+    const x = 15 + rnd() * (SIZE - 30), y = 15 + rnd() * (SIZE - 30); if (!allowed(x, y)) continue;
+    const gx = sample(blurred, x + 8, y) - sample(blurred, x - 8, y), gy = sample(blurred, x, y + 8) - sample(blurred, x, y - 8), g = Math.hypot(gx, gy); if (g < 2) continue;
+    for (const len of [115, 90, 65]) {
+      const b = [x - gx / g * len, y - gy / g * len]; if (!b.every(v => v > 8 && v < SIZE - 8)) continue;
+      let ok = true, rough = 0; const h = t => sample(blurred, x + (b[0] - x) * t, y + (b[1] - y) * t), drop = h(0) - h(1);
+      for (let t = 0.05; t <= 1.001 && ok; t += 0.05) { for (const side of [-6, 0, 6]) ok &&= allowed(x + (b[0] - x) * t - gy / g * side, y + (b[1] - y) * t + gx / g * side); if (h(t) > h(t - 0.05)) rough++; }
+      const angle = deg(drop / len / MPP); if (ok && angle > 8 && angle < 24) { all.push([Math.abs(angle - 14) + rough * 2 + (115 - len) / 15, [x, y], b]); break; }
+    }
+  }
+  all.sort((p, q) => p[0] - q[0]); let first = null;
+  for (const [, a, b] of all.slice(0, 12)) { Object.assign(st, { a, b, preset: 'Medium' }); readLine(); shape = null; if (placeJump()) { const t = build(st); if (sim.cloud(t.ride, t.ground, inputs(st, true), 1, 1)[4] <= st.load) return true; } first ??= structuredClone(st); }
+  if (first) st = first; return false;
+}
+const LOADED = {};
+async function changeHill(place, plan) {
+  $('hill').disabled = true;
+  try { await openHill(place, plan); setLook({}); refresh(); fitLine(); drawMap(); showHill(); } catch (e) { console.error(e); $('hill').value = HILL.place; $('hill-msg').textContent = 'This hill could not be opened. Try again.'; }
+  $('hill').disabled = false;
+}
+async function ownHill(file) {
+  $('own-pick').disabled = true;
+  try {
+    const got = await readHill(file, SIZE, MPP, t => { $('hill-msg').textContent = t + '…'; });
+    mine = { ...got, name: file.name.replace(/\.[^.]+$/, '') || file.name }; mine.fine.id = Date.now();
+    const kept = await store('readwrite', s => s.put(mine, 'own')); if (!kept) mine.lost = true;
+    await changeHill('own', null);
+  } catch (e) { if (!e.plain) console.error(e); showHill(e.plain ? e.message : 'The planner could not read this file. It may be damaged or too large for this device.'); }
+  $('own-pick').disabled = false;
+}
 function showGround(error = '') {
+  if (HILL.own) return showHill(error);
   const f = fine?.info; $('ground-off').hidden = $('smooth').hidden = !f; $('ground-msg').textContent = error; $('ground-pick').textContent = f ? 'Choose another file' : 'Import a terrain file';
   $('ground-info').innerHTML = f ? li([`<b></b>${f.kind}, ${f.system}`, `${num(f.area / 1e4, 1)} ha at ${num(f.step, 1)} m spacing`, `Raised by ${num(-f.shift, 2)} m to match the survey heights`.replace('Raised by -', 'Lowered by '), `Half of it is within ${num(f.typical, 2)} m of the survey, 95% within ${num(f.wide, 2)} m`, `${pc2(prof.fine)} of the current line is on it`, ...(f.warn ? [[f.warn]] : []), ...(f.wide > 2 ? [['This differs a lot from the survey. Check that the file is bare ground, without snow or trees.']] : []), ...(fine.lost ? [['Too large to keep in this browser. Import it again next time.']] : [])]) : '';
   if (f) $('ground-info').querySelector('b').textContent = f.name + ': ';
@@ -670,7 +734,7 @@ async function useGround(file) {
 function refresh(n = 5000) {
   pick = -1; if (!drawing) tip('');
   compute(n); show();
-  if (n === 5000) { try { localStorage.setItem('jumpplan1', JSON.stringify(pack())); } catch {} window.claude?.hot?.snapshot?.(pack); }
+  if (n === 5000) keep();
 }
 function keys() {
   const key = a => a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
@@ -699,9 +763,10 @@ function go(name, push = true) {
   document.querySelectorAll('#nav button').forEach(b => b.dataset.g === step ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
   picked = -1; stage(); keys();
   if (push && location.hash.slice(1) !== step) { try { history.pushState(null, '', '#' + step); } catch {} }
-  if (shape) { paint(); try { localStorage.setItem('jumpplan1', JSON.stringify(pack())); } catch {} window.claude?.hot?.snapshot?.(pack); }
+  if (shape) { paint(); keep(); }
 }
 function setup() {
+  START = { ...BLANK, a: [450, 500], b: [550, 500] }; st = structuredClone(START);
   $('nav').innerHTML = Object.entries(STEPS).map(([k, v]) => `<button data-g="${k}">${v[0]}</button>`).join('');
   $('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.g); };
   $('b-about').onclick = () => go('about'); $('f-about').onclick = e => { e.preventDefault(); go('about'); };
@@ -738,6 +803,7 @@ function setup() {
     try { await navigator.clipboard.writeText(text); $('plan').hidden = true; $('copied').textContent = 'Plan copied.'; }
     catch { $('plan').value = text; $('plan').hidden = false; $('plan').select(); $('copied').textContent = 'Copy the text below.'; }
   };
+  $('hill').onchange = e => changeHill(e.target.value); $('own-pick').onclick = () => $('own-file').click(); $('own-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ownHill(f); };
   $('ground-pick').onclick = () => $('ground-file').click(); $('ground-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) useGround(f); };
   $('ground-off').onclick = () => { fine = null; layGround(); refresh(); drawMap(); store('readwrite', s => s.delete(HILL.place)); };
   $('undo').onclick = () => { if (undo.length) { st = JSON.parse(undo.pop()); fillAsm(); refresh(); } };
@@ -746,29 +812,31 @@ function setup() {
 }
 const fillAsm = () => document.querySelectorAll('#asm input').forEach(i => { const k = +i.dataset.i; i.value = +(st[i.dataset.a][k] * (k === 3 ? 100 : 1)).toPrecision(6); });
 const valid = s => s && Object.keys(START).every(k => typeof s[k] === typeof START[k] && (!Array.isArray(START[k]) || Array.isArray(s[k]) && s[k].length === START[k].length && s[k].every(Number.isFinite)));
+// Brings a plan saved by an older version up to date. Returns null if it does not fit this hill.
+function upgrade(p) {
+  let s = p?.st; if (!s) return null;
+  if (!('knuckle' in s)) { const { a, b, snow, limit, mean, sd, preset, place } = s; s = { ...START, a, b, snow, limit, mean, sd, place, preset: PRESETS[preset] ? preset : 'Medium', version: 0, fresh: true }; }
+  if (!('drop' in s)) s = { ...s, drop: 0 }; // older plans started at the top of the line
+  if (!s.version) { // pop used to be an upward speed in m/s
+    const { mean, sd } = s, v = mean?.[3], d = sd?.[3], usual = v === 0.5 && d === 0.4;
+    s = { ...s, version: 4, mean: mean?.with(3, usual ? 0.2 : Math.max(0, v) ** 2 / 19.62), sd: sd?.with(3, usual ? 0.08 : Math.abs(v * d) / 9.81) };
+  }
+  if (HILL.moved && s.place === HILL.moved.from) { // same hill, older map: the line stays where it was on the ground
+    const to = ([x, y]) => [HILL.moved.x, HILL.moved.y].map(m => m[0] * x + m[1] * y + m[2]);
+    s = { ...s, a: to(s.a), b: to(s.b), place: HILL.place };
+  }
+  if (s.place !== HILL.place) s = { ...s, a: START.a, b: START.b, lip: START.lip, drop: START.drop, place: HILL.place, fresh: true }; // a plan from another hill keeps its settings
+  s = { smooth: START.smooth, steep: START.steep, aim: START.aim, kick: START.kick, drift: [...START.drift], spread: [...START.spread], ...s };
+  return valid(s) ? s : null;
+}
 async function start(kept) {
   setup();
-  if (!kept?.st) try { kept = JSON.parse(localStorage.getItem('jumpplan1')); } catch {}
-  let moved = false;
-  const saved = kept?.st, first = saved && !('knuckle' in saved);
-  if (first) { const { a, b, snow, limit, mean, sd, preset } = saved; kept.st = { ...START, a, b, snow, limit, mean, sd, preset: PRESETS[preset] ? preset : 'Medium', version: 0 }; }
-  if (saved && !first && !('drop' in saved)) kept.st = { ...saved, drop: 0 }; // older plans started at the top of the line
-  if (kept?.st && !kept.st.version) { // pop used to be an upward speed in m/s
-    const { mean, sd } = kept.st, v = mean?.[3], d = sd?.[3], usual = v === 0.5 && d === 0.4;
-    kept.st = { ...kept.st, version: 4, mean: mean?.with(3, usual ? 0.2 : Math.max(0, v) ** 2 / 19.62), sd: sd?.with(3, usual ? 0.08 : Math.abs(v * d) / 9.81) };
-  }
-  if (kept?.st?.place === HILL.moved.from) { // same hill, older map: the line stays where it was on the ground
-    const to = ([x, y]) => [HILL.moved.x, HILL.moved.y].map(m => m[0] * x + m[1] * y + m[2]);
-    kept.st = { ...kept.st, a: to(kept.st.a), b: to(kept.st.b), place: HILL.place };
-  }
-  if (kept?.st && kept.st.place !== HILL.place) { moved = true; kept.st = { ...kept.st, ...structuredClone(EXAMPLE), place: HILL.place }; } // a plan from another hill keeps its settings
-  if (kept?.st) kept.st = { smooth: START.smooth, steep: START.steep, aim: START.aim, kick: START.kick, drift: [...START.drift], spread: [...START.spread], ...kept.st };
-  const old = valid(kept?.st); if (old) st = kept.st;
+  if (!kept?.st) kept = keptPlan('');
   try {
-    let had; [sim, survey, had] = await Promise.all([loadSim(), loadHill(), Promise.race([store('readonly', s => s.get(HILL.place)), new Promise(r => setTimeout(r, 1500))])]); fine = had?.value ?? null;
-    layGround();
-    readLine(); if (first || moved) placeJump(); fillAsm(); compute();
-    const at = location.hash.slice(1); go(at === 'about' ? kept?.step : at || kept?.step || 'map', false); fitLine(); show(); if (at === 'about') go(at, false);
+    let own; [sim, own] = await Promise.all([loadSim(), Promise.race([store('readonly', s => s.get('own')), new Promise(r => setTimeout(r, 1500))])]); mine = own?.value ?? null;
+    const was = kept?.st?.place, place = was === 'own' && mine || HILLS.some(h => h.place === was) ? was : HOME;
+    await openHill(place, was === 'own' && !mine ? keptPlan(HOME) : kept);
+    const at = location.hash.slice(1); go(at === 'about' ? kept?.step : at || kept?.step || 'map', false); fitLine(); show(); showHill(); if (at === 'about') go(at, false);
     const ro = new ResizeObserver(() => { if ($('about').hidden) paint(); }); ro.observe($('stage'));
   } catch (e) { console.error(e); $('ttl').textContent = 'The planner could not start'; $('sub').textContent = 'This browser could not run the simulator or read the map. Try a recent version of Chrome, Safari or Firefox.'; }
 }
