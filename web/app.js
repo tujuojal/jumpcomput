@@ -396,6 +396,7 @@ function show() {
   if (s.bent && !s.bent.met) warn.push(['This landing does not meet the hill within 60 m. Lower the knuckle or the target impact, or allow a steeper landing.']);
   if (deg(s.fall) > st.steep + 0.3) warn.push([`The landing is ${num(deg(s.fall))}°, steeper than your ${num(st.steep)}° limit. Make it longer or lower the knuckle.`]);
   if (load > st.load) warn.push([`${num(load)} g in the takeoff curve, over your ${num(st.load)} g limit. Lower the takeoff angle, shorten the straight part or raise the lip.`]);
+  warn.push(...reachInfo(s));
   const tilt = deg(s.deck);
   $('jumpinfo').innerHTML = li([...warn, `${whole(s.fill)} m³ of packed snow to add`, ...(s.away > 5 ? [`${whole(s.away)} m³ of snow to push away`] : []), `Hill under the landing: ${num(deg(s.hillSlope))}°. Steepest 10 m on this line: ${num(hi)}°`, ...evenInfo(s), `Deck: ${num(st.table - s.back)} m, ${Math.abs(tilt) < 0.25 ? 'level' : `${num(Math.abs(tilt))}° ${tilt > 0 ? 'uphill' : 'downhill'}`}`, `Knuckle: ${num(Math.abs(s.lipY - s.kn), 2)} m ${s.kn > s.lipY ? 'above' : 'below'} the lip`, `Takeoff curve: ${num(s.T)} m long, radius about ${num(s.curve, 0)} m, ${num(load)} g on the legs`]);
   const off = []; for (let i = 0; i < R.N; i++) if (cloud[i * FIELDS] >= 0 && cloud[i * FIELDS + 3] > 0) off.push(Math.abs(lateral[i * 3 + 2])); off.sort((a, b) => a - b);
@@ -406,15 +407,26 @@ function show() {
   $('ranges').innerHTML = R.count.good ? ranges().map(rangeRow).join('') : ''; $('rangekey').hidden = !R.count.good;
   $('undo').disabled = !undo.length;
   document.querySelectorAll('input[data-k]').forEach(i => { const k = i.dataset.k; if (k === 'lip') i.max = Math.floor(prof.len - st.table - st.length - 4); if (k === 'inrun') i.max = shape.lip; i.value = +getv(k).toFixed(CTL[k][5]); });
-  for (const k of ['straight', 'even']) $('l-' + k).setAttribute('aria-pressed', st.landing === k); document.querySelectorAll('[data-land]').forEach(e => { e.hidden = e.dataset.land !== st.landing; });
+  for (const k of ['straight', 'even']) $('l-' + k).setAttribute('aria-pressed', st.landing === k); document.querySelectorAll('[data-land]').forEach(e => { e.hidden = e.dataset.land !== st.landing; }); keys();
   document.querySelectorAll('#presets button').forEach(b => { const on = st.preset === b.textContent; b.setAttribute('aria-pressed', on); b.style.borderColor = on ? 'var(--hot)' : ''; });
   paint();
 }
-// What the constant-impact landing achieves in the simulator, between the knuckle rounding and the run-out curve.
+// Where the finished surface follows the constant-impact curve, from the lip: after the knuckle rounding, up to the slope limit or the run-out curve.
+const steady = s => [st.table + s.round / 2, st.table + Math.min(s.bent.cap ?? 99, st.length - st.runout / 2)];
 function evenInfo(s) {
   if (!s.bent) return [];
-  const a = st.table + s.round / 2 + DX, b = st.table + Math.min(s.bent.cap ?? 99, st.length - st.runout / 2) - DX, hs = sweep.filter(q => q[1] >= a && q[1] <= b).map(q => q[2]);
-  return [`Landing: ${num(deg(s.from))}° at the knuckle, ${num(deg(s.fall))}° at the end`, hs.length > 1 ? `Impact ${num(Math.min(...hs), 2)}–${num(Math.max(...hs), 2)} m from ${num(a - st.table)} to ${num(b - st.table)} m past the knuckle` : 'The rounding and the run-out curve leave no room for constant impact. Shorten them.', ...(s.bent.cap === null ? [] : [`Reaches your ${num(st.steep)}° limit ${num(s.bent.cap)} m past the knuckle. Impact changes from there on.`])];
+  const [a, b] = steady(s), hs = sweep.filter(q => q[1] >= a + DX && q[1] <= b - DX).map(q => q[2]), cap = s.bent.cap;
+  return [hs.length > 1 ? `Constant impact from ${num(a - st.table)} to ${num(b - st.table)} m past the knuckle: ${num(Math.min(...hs), 2)}–${num(Math.max(...hs), 2)} m` : ['The knuckle rounding, the run-out curve and your slope limit leave no constant-impact part.'],
+    cap === null ? `Landing: ${num(deg(s.from))}° at the knuckle, ${num(deg(s.fall))}° at the end` : `Landing: ${num(deg(s.from))}° at the knuckle, ${num(st.steep)}° after ${num(cap)} m. The last ${num(st.length - cap)} m is straight at your slope limit, and impact rises there.`];
+}
+// If the typical rider lands past the constant part: which single change would bring it to that point.
+function reachInfo(s) {
+  const goal = s.nominal[0] - st.table; if (!s.bent || s.bent.cap === null || !(goal > s.bent.cap)) return [];
+  const ok = change => { const L = evenLanding({ ...st, ...change }); return L.cap === null || L.cap >= goal; };
+  const find = (k, good, bad) => { if (!ok({ [k]: good })) return null; for (let i = 0; i < 12; i++) { const m = (good + bad) / 2; if (ok({ [k]: m })) good = m; else bad = m; } return good; };
+  const angle = find('angle', 5, st.angle), efh = find('efh', CTL.efh[2], st.efh), steep = find('steep', CTL.steep[2], st.steep);
+  const ways = [angle !== null && `a takeoff angle of ${num(Math.floor(angle * 2) / 2)}° or less`, efh !== null && `a target impact of ${num(Math.ceil(efh * 20) / 20, 2)} m or more`, steep !== null && `a slope limit of ${num(Math.ceil(steep * 2) / 2)}° or more`].filter(Boolean);
+  return [[`The typical rider lands ${num(goal)} m past the knuckle, but impact is constant only up to ${num(s.bent.cap)} m. Aim shorter${ways.length ? `, or extend it that far with ${ways.join(', or ')}` : ''}.`]];
 }
 const solid = () => (step === 'jump' || step === 'ride') && look.solid;
 function paint() { if (step === 'map') drawMap(); else if (solid()) drawSolid(); else drawSide(); }
@@ -649,8 +661,10 @@ function drawSide() {
     h += `<rect y="${by - 12}" width="${W}" height="42" fill="#3a2a57"/>`;
     const tilt = deg(s.deck);
     seg(lip - s.reach, lip, `Takeoff ${num(st.angle)}° up`, `${num(st.angle, 0)}°`);
-    seg(lip, kx, W > 900 && !zoom.all ? `${num(st.table)} m, deck ${Math.abs(tilt) < 0.25 ? 'level' : `${num(Math.abs(tilt))}° ${tilt > 0 ? 'up' : 'down'}`}` : `Lip to knuckle ${num(st.table)} m`, num(st.table) + ' m'); seg(kx, ex, `Landing ${num(st.length)} m at ${s.bent ? num(deg(s.from), 0) + '–' + num(deg(s.fall), 0) : num(deg(s.fall))}°`, `${num(st.length, 0)} m, ${s.bent ? num(deg(s.from), 0) + '–' : ''}${num(deg(s.fall), 0)}°`);
+    seg(lip, kx, W > 900 && !zoom.all ? `${num(st.table)} m, deck ${Math.abs(tilt) < 0.25 ? 'level' : `${num(Math.abs(tilt))}° ${tilt > 0 ? 'up' : 'down'}`}` : `Lip to knuckle ${num(st.table)} m`, num(st.table) + ' m'); if (s.bent?.cap) { const c = kx + s.bent.cap, d = `${num(deg(s.from), 0)}–${num(deg(s.fall), 0)}°`; seg(kx, c, `Curve ${num(s.bent.cap)} m, ${d}`, num(s.bent.cap, 0) + ' m'); seg(c, ex, `Straight ${num(ex - c)} m at ${num(deg(s.fall))}°`, `${num(ex - c, 0)} m, ${num(deg(s.fall), 0)}°`); }
+    else seg(kx, ex, `Landing ${num(st.length)} m at ${s.bent ? num(deg(s.from), 0) + '–' + num(deg(s.fall), 0) : num(deg(s.fall))}°`, `${num(st.length, 0)} m, ${s.bent ? num(deg(s.from), 0) + '–' : ''}${num(deg(s.fall), 0)}°`);
     if (step === 'jump') {
+      if (s.bent) { const [a, b] = steady(s); let d = ''; for (let x = a; x < b + DX; x += DX) d += (d ? 'L' : 'M') + X(lip + Math.min(x, b)) + ' ' + Yy(s.top(Math.min(x, b))); if (b > a) h += `<path d="${d}" fill="none" stroke="#1f8a4c" stroke-width="6" pointer-events="none"/>`; }
       const v = s.nominal[3];
       if (v > 0) { const tr = sim.trace(launch(s, v, st.mean[3], st.mean[4], st.mean[2]), 5, 120); let d = ''; for (let i = 0; i < 120; i++) { const px = tr[i * 2]; if (s.nominal[0] >= 0 && px > s.nominal[0] || lip + px > rg[1]) break; d += (i ? 'L' : 'M') + X(lip + px) + ' ' + Yy(s.lipY + tr[i * 2 + 1]); } h += `<path d="${d}" fill="none" stroke="#2f2147" stroke-width="3" stroke-dasharray="7 6" pointer-events="none"/>`; }
       if (st.round > 0.5) h += `<path d="M${X(lip + s.back)} ${Yy(s.deckY)}L${X(kx)} ${Yy(s.kn)}${s.bent ? '' : `L${X(ex)} ${Yy(s.kn - s.fall * st.length)}`}" fill="none" stroke="#2f2147" opacity=".35"/>`;
@@ -800,7 +814,7 @@ function refresh(n = 5000) {
 function keys() {
   const key = a => a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
   const hills = [['#facd5a', '10–18°'], ['#ee803c', '18–25°'], ['#c9330f', 'over 25°']];
-  $('keys').innerHTML = key({ map: [...(look.steep ? hills : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ...(look.solid ? [['#c9330f', 'typical rider'], ['#20152f', 'person 1.75 m tall, for scale']] : [['#3a2a57', 'ground'], ...hills])], ride: [...(look.solid ? [] : [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`]]), ['#2f2147', 'good landing'], ...(look.good ? [] : [['#c9330f', 'short, hard, too far or off the side']])] }[step]) + (step === 'jump' && !look.solid ? '<span>Dashed: the typical rider</span>' : '') + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
+  $('keys').innerHTML = key({ map: [...(look.steep ? hills : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ...(look.solid ? [['#c9330f', 'typical rider'], ['#20152f', 'person 1.75 m tall, for scale']] : [['#3a2a57', 'ground'], ...hills])], ride: [...(look.solid ? [] : [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`]]), ['#2f2147', 'good landing'], ...(look.good ? [] : [['#c9330f', 'short, hard, too far or off the side']])] }[step]) + (step === 'jump' && !look.solid ? (even(st) ? '<span><i style="background:#1f8a4c"></i>constant impact</span>' : '') + '<span>Dashed: the typical rider</span>' : '') + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
 }
 function stage() {
   cv.hidden = step !== 'map'; $('zoom').hidden = step === 'slope'; $('zoom').classList.toggle('flat', step !== 'map'); $('side').toggleAttribute('hidden', step === 'map' || solid());
