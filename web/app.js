@@ -21,7 +21,7 @@ const LATERAL = [['Sideways at the lip', 'm, + is right'], ['Direction at the li
 const GROUPS = [['good', 'Good landing', 'var(--ok)'], ['hard', 'On the landing, but too hard', 'var(--hot)'], ['short', 'Short, on the table', 'var(--hot)'], ['long', 'Too far, past the landing', 'var(--hot)'], ['side', 'Off the side of the landing', 'var(--hot)'], ['stuck', 'Too slow to reach the lip', 'var(--soft)']];
 
 Object.assign(START, HILL.plan); // the hill's own example jump
-let st = structuredClone(START), step = 'map', undo = [], hill, blurred, trees, relief, slopes, sim, prof, shape, cloud, lateral, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
+let st = structuredClone(START), step = 'map', undo = [], hill, blurred, relief, slopes, sim, prof, shape, cloud, lateral, sweep, win, frozen = null, drawing = 0, seed = 1, pick = -1;
 const kmh = v => Math.round(v * 3.6), deg = m => Math.atan(m) * 180 / Math.PI, tan = d => Math.tan(d * Math.PI / 180);
 const num = (v, d = 1) => v.toFixed(d), whole = v => Math.round(v).toLocaleString('en');
 
@@ -50,10 +50,6 @@ async function loadSim() {
 async function unzip(text) {
   const z = Uint8Array.from(atob(text), c => c.charCodeAt(0));
   return new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-}
-async function loadTrees() {
-  const half = await unzip(HILL.trees), w = SIZE / 2;
-  return Float32Array.from({ length: SIZE * SIZE }, (_, i) => half[(Math.floor(i / SIZE) >> 1) * w + (i % SIZE >> 1)]);
 }
 async function loadHill() {
   const raw = await unzip(HILL.data);
@@ -94,9 +90,8 @@ function drawRelief() {
     const light = clamp((0.62 + (gx * 1.5 + gy * 1.5) * 0.75) / Math.hypot(1, 1.5 * gx, 1.5 * gy), 0, 1);
     let c3 = [92 + 163 * light, 70 + 182 * light, 128 + 127 * light];
     const e = k * 4, bx = (blurred[y * SIZE + Math.min(x + 3, SIZE - 1)] - blurred[y * SIZE + Math.max(x - 3, 0)]) / (6 * MPP), by = (blurred[Math.min(y + 3, SIZE - 1) * SIZE + x] - blurred[Math.max(y - 3, 0) * SIZE + x]) / (6 * MPP);
-    const s = deg(Math.hypot(bx, by)), wood = clamp((trees[k] - 2) / 5, 0, 0.75);
+    const s = deg(Math.hypot(bx, by));
     q[e] = s > 25 ? 201 : s > 18 ? 238 : 250; q[e + 1] = s > 25 ? 51 : s > 18 ? 128 : 205; q[e + 2] = s > 25 ? 15 : s > 18 ? 60 : 90; q[e + 3] = s > 10 ? 255 : 0;
-    c3 = c3.map((v, i) => v + ([58, 92, 78][i] - v) * wood);
     if (Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + SIZE, SIZE * SIZE - 1)] / 10) || Math.floor(blurred[k] / 10) !== Math.floor(blurred[Math.min(k + 1, SIZE * SIZE - 1)] / 10)) c3 = c3.map(v => v * 0.86);
     p[e] = c3[0]; p[e + 1] = c3[1]; p[e + 2] = c3[2]; p[e + 3] = 255;
   }
@@ -113,8 +108,7 @@ function readLine() {
   const raw = Array.from({ length: n + 2 * PAD + 1 }, (_, i) => at(hill, i - PAD)); // 12 m extra at both ends
   const w = Array.from({ length: 2 * PAD + 1 }, (_, i) => Math.exp(-(((i - PAD) * DX / SMOOTH) ** 2) / 2));
   const total = w.reduce((a, b) => a + b), y = Array.from({ length: n + 1 }, (_, i) => w.reduce((s, k, j) => s + k * raw[i + j], 0) / total);
-  let rmax = 0; for (let i = 0; i <= n; i++) rmax = Math.max(rmax, at(trees, i));
-  prof = { len: n * DX, n, y: y.map(v => v - y[0]), trees: rmax };
+  prof = { len: n * DX, n, y: y.map(v => v - y[0]) };
   readSides();
 }
 // Heights beside the line, every CROSS metres out to HALF metres on both sides, smoothed along the line like the centre.
@@ -313,10 +307,9 @@ function show() {
   const drop = -prof.y[prof.n], grades = prof.y.slice(1).map((h, i) => deg((prof.y[i] - h) / DX)), g10 = [];
   for (let i = 0, w = 10 / DX; i + w <= grades.length; i += w / 4) g10.push(grades.slice(i, i + w).reduce((a, b) => a + b) / w);
   const lo = Math.min(...g10, 90), hi = Math.max(...g10, -90);
-  const clear = prof.trees > 3 ? [[`Trees or buildings on this line, up to about ${num(prof.trees, 0)} m tall.`]] : ['No trees or buildings on this line in the older map data.'];
   const fits = prof.len < room(st) + 14 ? [['Too short for this jump. Make the line longer.']] : [];
-  $('mapinfo').innerHTML = li([`${whole(prof.len)} m long, ${whole(drop)} m drop`, `${num(deg(drop / prof.len), 0)}° on average`, ...clear, ...fits]);
-  $('slopeinfo').innerHTML = li([`${whole(drop)} m drop over ${whole(prof.len)} m`, `Steepest 10 m: ${num(hi, 0)}°`, `Flattest 10 m: ${num(lo, 0)}°`, ...(lo < 4 ? [['Nearly flat in places. Riders may stop there.']] : []), ...clear, `Ground heights are ${num(MPP, 0)} m apart and smoothed over about ${SMOOTH} m, so smaller bumps don’t show.`]);
+  $('mapinfo').innerHTML = li([`${whole(prof.len)} m long, ${whole(drop)} m drop`, `${num(deg(drop / prof.len), 0)}° on average`, ...fits]);
+  $('slopeinfo').innerHTML = li([`${whole(drop)} m drop over ${whole(prof.len)} m`, `Steepest 10 m: ${num(hi, 0)}°`, `Flattest 10 m: ${num(lo, 0)}°`, ...(lo < 4 ? [['Nearly flat in places. Riders may stop there.']] : []), `Ground heights are ${num(MPP, 0)} m apart and smoothed over about ${SMOOTH} m, so smaller bumps don’t show.`]);
   const load = s.nominal[4], warn = [];
   if (prof.len < s.lip + st.table + st.length + st.runout / 2) warn.push(['This jump does not fit on the line. Make the line longer or the jump smaller.']);
   if (stops) warn.push(['Riders stop before the lip. Use a longer in-run or make the lip lower.']);
@@ -628,7 +621,7 @@ function refresh(n = 5000) {
 function keys() {
   const key = a => a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
   const hills = [['#facd5a', '10–18°'], ['#ee803c', '18–25°'], ['#c9330f', 'over 25°']];
-  $('keys').innerHTML = key({ map: [...(look.steep ? hills : []), ...(look.base === 'relief' ? [['#3a5c4e', 'trees or buildings']] : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ...(look.solid ? [['#c9330f', 'typical rider'], ['#20152f', 'person 1.75 m tall, for scale']] : [['#3a2a57', 'ground'], ...hills])], ride: [...(look.solid ? [] : [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`]]), ['#2f2147', 'good landing'], ...(look.good ? [] : [['#c9330f', 'short, hard, too far or off the side']])] }[step]) + (step === 'jump' && !look.solid ? '<span>Dashed: the typical rider</span>' : '') + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
+  $('keys').innerHTML = key({ map: [...(look.steep ? hills : [])], slope: [['#fff;border:1px solid var(--line)', 'under 10°'], ...hills], jump: [['#fff;border:1px solid var(--line)', 'snow to add'], ['#cdbfe0', 'snow already there'], ...(look.solid ? [['#c9330f', 'typical rider'], ['#20152f', 'person 1.75 m tall, for scale']] : [['#3a2a57', 'ground'], ...hills])], ride: [...(look.solid ? [] : [['linear-gradient(90deg,#239650,#f5c832,#cd2319);width:44px', `soft to too hard`]]), ['#2f2147', 'good landing'], ...(look.good ? [] : [['#c9330f', 'short, hard, too far or off the side']])] }[step]) + (step === 'jump' && !look.solid ? '<span>Dashed: the typical rider</span>' : '') + (step === 'map' ? '<span>North is up</span>' : '<span>True scale</span>');
 }
 function stage() {
   cv.hidden = step !== 'map'; $('zoom').hidden = step === 'slope'; $('zoom').classList.toggle('flat', step !== 'map'); $('side').toggleAttribute('hidden', step === 'map' || solid());
@@ -717,7 +710,7 @@ async function start(kept) {
   const old = valid(kept?.st); if (old) st = kept.st;
   try {
     [sim, hill] = await Promise.all([loadSim(), loadHill()]);
-    trees = boxBlur(await loadTrees(), 1); const blur = Math.round(6 / MPP); blurred = boxBlur(boxBlur(hill, blur), blur); [relief, slopes] = drawRelief();
+    const blur = Math.round(6 / MPP); blurred = boxBlur(boxBlur(hill, blur), blur); [relief, slopes] = drawRelief();
     readLine(); if (first || moved) placeJump(); fillAsm(); compute();
     const at = location.hash.slice(1); go(at === 'about' ? kept?.step : at || kept?.step || 'map', false); fitLine(); show(); if (at === 'about') go(at, false);
     const ro = new ResizeObserver(() => { if ($('about').hidden) paint(); }); ro.observe($('stage'));

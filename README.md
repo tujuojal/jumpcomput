@@ -28,4 +28,4 @@ This replaces an older Flask app, which is still in the git history (last versio
 
 ## Data
 
-Ground heights, map and aerial photo: National Land Survey of Finland, Elevation model 2 m, Topographic Map and orthophotos, December 2026, CC BY 4.0. Trees: Mapzen terrain tiles on AWS.
+Ground heights, map and aerial photo: National Land Survey of Finland, Elevation model 2 m, Topographic Map and orthophotos, December 2026, CC BY 4.0.
