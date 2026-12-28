@@ -241,16 +241,19 @@ function build(p) {
   const { S, T, R, bow } = takeoff(p, slope, lip - 2), reach = T + S, grow = p.height / (bow(T) + d * S);
   const run = Array.from({ length: L + 1 }, (_, i) => { const u = i * DX - lip + reach; return hillAt(i * DX) + (u <= 0 ? 0 : (u <= T ? bow(u) : bow(T) + d * (u - T)) * grow); });
   const lipY = run[L], back = Math.min(p.back, p.table - 1), deckY = lipY - p.step, kn = hillAt(lip + p.table) + p.knuckle;
-  const deck = (kn - deckY) / (p.table - back), endY = hillAt(lip + p.table + p.length), bent = even(p) ? evenLanding(p) : null;
+  const endY = hillAt(lip + p.table + p.length), bent = even(p) ? evenLanding(p) : null;
   const fall = bent ? bent.to : (kn - endY) / p.length, from = bent ? bent.from : fall; // slopes at the end and at the knuckle
+  const round = bent ? Math.min(p.round, 0.85 * (p.table - back)) : Math.min(p.round, 2 * (p.table - back), p.length);
+  const turn = bent ? p.table - round / 2 : p.table, deck = (kn + from * (p.table - turn) - deckY) / (turn - back); // where the deck and the landing meet; a curve is fully clear of the rounding
   const E = lip + p.table + p.length, after = (hillAt(E + 4) - hillAt(E)) / 4;
-  const round = Math.min(p.round, 2 * (p.table - back), p.length), wk = Math.max(1e-6, (deck + from) * round / 2), wr = Math.max(1e-6, (fall + after) * p.runout / 2);
+  const wk = Math.max(1e-6, (deck + from) * round / 2), wr = Math.max(1e-6, Math.min((fall + after) * p.runout / 2, bent ? 0.7 * p.knuckle : Infinity)); // on a curved landing the run-out curve starts below 70% of the knuckle's height, so part of the curve is always left
   const top = x => { // x from the lip
     if (x <= back) return lipY - p.step * x / back;
     const hillY = hillAt(lip + x), land = bent ? lipY + bent.y(x - p.table) : kn - fall * (x - p.table);
-    if (deck + from <= 0 ? x < p.table : x < p.table + round / 2) return deck + from <= 0 ? deckY + deck * (x - back) : under(deckY + deck * (x - back), land, wk);
+    if (deck + from <= 0 ? x < turn : x < turn + round / 2) return deck + from <= 0 ? deckY + deck * (x - back) : under(deckY + deck * (x - back), land, wk);
     return (!bent || bent.met) && x > p.table + p.length + p.runout ? hillY : over(land, hillY, wr);
   };
+  let clear = p.table; if (bent) while (clear < p.table + p.length && lipY + bent.y(clear + 0.05 - p.table) - hillAt(lip + clear + 0.05) >= wr) clear += 0.05; // where the run-out curve starts
   const D = clamp(Math.round(p.drop / DX), 0, Math.max(0, Math.floor((lip - reach - 2) / DX)));
   const ground = Array.from({ length: n - L + 1 }, (_, i) => top(i * DX) - lipY);
   const s = { L, D, run, ground, lipY, deckY, back }; let fill = 0, away = 0;
@@ -259,7 +262,7 @@ function build(p) {
     section(p, s, i, (c, nat, t, inside) => { if (t > nat) fill += t - nat; else if (inside) away += nat - t; });
   }
   fill *= DX * CROSS; away *= DX * CROSS;
-  return { L, lip, D, drop: D * DX, ride: run.slice(D), hillSlope: (kn - p.knuckle - endY) / p.length, T, S, d, reach, back, round, lipY, deckY, kn, deck, fall, from, bent, lipSlope, slope, run, ground, fill, away, top: x => top(x), curve: R };
+  return { L, lip, D, drop: D * DX, ride: run.slice(D), hillSlope: (kn - p.knuckle - endY) / p.length, T, S, d, reach, back, round, turn, clear, lipY, deckY, kn, deck, fall, from, bent, lipSlope, slope, run, ground, fill, away, top: x => top(x), curve: R };
 }
 const inputs = (p, still) => FACTORS.flatMap((_, i) => [p.mean[i], still ? 0 : p.sd[i]]).concat(tan(p.angle));
 // Same as `takeoff` in the simulator: a pop of this height, at right angles to the lip.
@@ -411,12 +414,12 @@ function show() {
   document.querySelectorAll('#presets button').forEach(b => { const on = st.preset === b.textContent; b.setAttribute('aria-pressed', on); b.style.borderColor = on ? 'var(--hot)' : ''; });
   paint();
 }
-// Where the finished surface follows the constant-impact curve, from the lip: after the knuckle rounding, up to the slope limit or the run-out curve.
-const steady = s => [st.table + s.round / 2, st.table + Math.min(s.bent.cap ?? 99, st.length - st.runout / 2)];
+// Where the finished surface follows the constant-impact curve, from the lip: from the knuckle up to the slope limit or the run-out curve.
+const steady = s => [st.table, Math.min(st.table + (s.bent.cap ?? 99), s.clear)];
 function evenInfo(s) {
   if (!s.bent) return [];
   const [a, b] = steady(s), hs = sweep.filter(q => q[1] >= a + DX && q[1] <= b - DX).map(q => q[2]), cap = s.bent.cap;
-  return [hs.length > 1 ? `Constant impact from ${num(a - st.table)} to ${num(b - st.table)} m past the knuckle: ${num(Math.min(...hs), 2)}–${num(Math.max(...hs), 2)} m` : ['The knuckle rounding, the run-out curve and your slope limit leave no constant-impact part.'],
+  return [hs.length > 1 ? `Constant impact from the knuckle to ${num(b - st.table)} m past it: ${num(Math.min(...hs), 2)}–${num(Math.max(...hs), 2)} m` : ['The run-out curve covers the whole constant-impact part. Shorten it, or make the landing longer.'],
     cap === null ? `Landing: ${num(deg(s.from))}° at the knuckle, ${num(deg(s.fall))}° at the end` : `Landing: ${num(deg(s.from))}° at the knuckle, ${num(st.steep)}° after ${num(cap)} m. The last ${num(st.length - cap)} m is straight at your slope limit, and impact rises there.`];
 }
 // If the typical rider lands past the constant part: which single change would bring it to that point.
@@ -604,7 +607,7 @@ const POINTS = [
   ['Lip', () => 0, (p, s, dx, dy) => { const lip = clamp(p.lip + dx, 10, p.lip + p.table - 2); set('lip', lip); set('table', p.table + p.lip - st.lip); set('height', p.height + dy - (st.lip - p.lip) * s.slope); set('step', p.step + (st.height - p.height) + (st.lip - p.lip) * s.slope); }, () => `${num(st.height, 2)} m high, ${num(st.table)} m to the knuckle`],
   ['Deck starts', s => s.back, (p, s, dx, dy) => { set('back', s.back + dx); set('step', p.step - dy); }, () => `${num(st.step, 2)} m below the lip`],
   ['Knuckle', () => st.table, (p, s, dx, dy) => { set('table', Math.min(p.table + dx, p.table + p.length - 4)); const m = s.lip + p.table, to = s.lip + st.table; set('knuckle', p.knuckle + dy + base(p, m) - base(p, to)); set('length', p.length + p.table - st.table); }, () => `${num(st.table)} m from the lip, ${num(st.knuckle, 2)} m above the hill`],
-  ['Knuckle rounding', s => st.table + s.round / 2, (p, s, dx) => set('round', s.round + 2 * dx), () => `${num(shape.round)} m long`],
+  ['Knuckle rounding', s => s.bent ? st.table - s.round : st.table + s.round / 2, (p, s, dx) => set('round', s.bent ? s.round - dx : s.round + 2 * dx), () => `${num(shape.round)} m long`],
   ['Landing ends', () => st.table + st.length, (p, s, dx) => put('length', p.length + dx), () => even(st) ? `${num(st.length)} m long, target impact ${num(st.efh, 2)} m` : `${num(st.length)} m long, ${num(deg(shape.fall))}° steep`],
   ['Run-out ends', () => st.table + st.length + st.runout / 2, (p, s, dx) => set('runout', p.runout + 2 * dx), () => `${num(st.runout)} m curve onto the hill`],
 ];
@@ -667,7 +670,7 @@ function drawSide() {
       if (s.bent) { const [a, b] = steady(s); let d = ''; for (let x = a; x < b + DX; x += DX) d += (d ? 'L' : 'M') + X(lip + Math.min(x, b)) + ' ' + Yy(s.top(Math.min(x, b))); if (b > a) h += `<path d="${d}" fill="none" stroke="#1f8a4c" stroke-width="6" pointer-events="none"/>`; }
       const v = s.nominal[3];
       if (v > 0) { const tr = sim.trace(launch(s, v, st.mean[3], st.mean[4], st.mean[2]), 5, 120); let d = ''; for (let i = 0; i < 120; i++) { const px = tr[i * 2]; if (s.nominal[0] >= 0 && px > s.nominal[0] || lip + px > rg[1]) break; d += (i ? 'L' : 'M') + X(lip + px) + ' ' + Yy(s.lipY + tr[i * 2 + 1]); } h += `<path d="${d}" fill="none" stroke="#2f2147" stroke-width="3" stroke-dasharray="7 6" pointer-events="none"/>`; }
-      if (st.round > 0.5) h += `<path d="M${X(lip + s.back)} ${Yy(s.deckY)}L${X(kx)} ${Yy(s.kn)}${s.bent ? '' : `L${X(ex)} ${Yy(s.kn - s.fall * st.length)}`}" fill="none" stroke="#2f2147" opacity=".35"/>`;
+      if (st.round > 0.5) h += `<path d="M${X(lip + s.back)} ${Yy(s.deckY)}L${X(lip + s.turn)} ${Yy(s.deckY + s.deck * (s.turn - s.back))}L${X(kx)} ${Yy(s.kn)}${s.bent ? '' : `L${X(ex)} ${Yy(s.kn - s.fall * st.length)}`}" fill="none" stroke="#2f2147" opacity=".35"/>`;
       POINTS.forEach((_, i) => { if (!shown(i)) return; const [x, y] = spot(i), big = MAIN.includes(i); h += `<circle data-h="${i}" cx="${num(x)}" cy="${num(y)}" r="${i === picked ? 11 : big ? 9 : 6.5}" fill="${i === picked ? '#c9330f' : '#fff'}" stroke="${i === picked ? '#fff' : '#c9330f'}" stroke-width="${big ? 4 : 3}" style="cursor:move"/>`; });
     }
   }
@@ -868,7 +871,10 @@ function setup() {
   const nearer = f => { if (step === 'map') return zoomAt(f); if (solid()) return closer(f); if (zoom.all) { if (f > 1) zoom.all = false; return drawSide(); } if (f < 1 && zoom.k === 1) { zoom.all = true; return drawSide(); } zoom.k = clamp(zoom.k * f, 1, 6); if (picked >= 0) zoom.mid = 0.5; zoom.mid = clamp(zoom.mid, 0.5 / zoom.k, 1 - 0.5 / zoom.k); drawSide(); };
   for (const b of ['map', 'photo', 'relief']) $('b-' + b).onclick = () => setLook({ base: b }); $('b-steep').onclick = () => setLook({ steep: !look.steep }); $('b-side').onclick = () => { tip(''); setLook({ solid: false }); }; $('b-solid').onclick = () => { tip(''); setLook({ solid: true }); }; $('b-good').onclick = () => { tip(''); setLook({ good: !look.good }); }; setLook({});
   $('zin').onclick = () => nearer(1.5); $('zout').onclick = () => nearer(1 / 1.5); $('zfit').onclick = () => { if (step === 'map') { fitLine(); drawMap(); } else if (solid()) { Object.assign(cam, CAM); drawSolid(); } else { zoom.all = false; zoom.k = 1; zoom.mid = 0.5; drawSide(); } };
-  $('level').onclick = () => { remember(); st.preset = ''; const a = deg(shape.fall); st.knuckle = +levelKnuckle(st).toFixed(2); if (!even(st)) put('land', a); refresh(); };
+  $('level').onclick = () => { remember(); st.preset = ''; const angle = deg(shape.fall);
+    if (even(st)) { let [, a, b] = CTL.knuckle; for (let i = 0; i < 14; i++) { const m = (a + b) / 2; if (build({ ...st, knuckle: m }).deck < 0) a = m; else b = m; } st.knuckle = +((a + b) / 2).toFixed(2); }
+    else { st.knuckle = +levelKnuckle(st).toFixed(2); put('land', angle); }
+    refresh(); };
   $('fit').onclick = () => { remember(); const d = findDrop(st); st.drop = d.drop; refresh(); if (Math.abs(d.miss) > 1) tip(d.miss < 0 ? 'Too slow even from Start. Move Start higher up, or the jump further down.' : 'Too fast even with the shortest in-run. Move the jump or make it bigger.'); };
   $('steepest').onclick = () => { remember(); const ok = placeJump(); refresh(); if (!ok) tip('No spot on this line gives the right speed. Try a longer line or a different size.'); };
   $('least').onclick = () => { remember(); const ok = placeJump(true); refresh(); if (!ok) tip('No spot on this line gives a soft enough typical landing, so this is the steepest spot riders can use.'); };
