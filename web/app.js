@@ -550,9 +550,9 @@ function drawSolid() {
     const crowd = [];
     if (step === 'ride') for (const i of drawn()) {
       const o = i * FIELDS; if (!(cloud[o + 3] > 0)) continue;
-      const good = group(o) === 'good', t = cloud[o] < 0 ? 5 : cloud[o + 1], n = Math.ceil(t / 0.1) + 1, tr = sim.trace(launch(s, cloud[o + 3], cloud[o + 8], cloud[o + 9], cloud[o + 7]), 5, Math.max(2, Math.round(5 / 0.1) + 1)), line = [], way = tan(lateral[i * 3 + 1]), at = (x, y) => [x, y, lateral[i * 3] + x * way];
-      for (let q = 0; q < n && q < 51; q++) { const x = tr[q * 2]; if (cloud[o] >= 0 && x > cloud[o] || lip + x > b * DX) break; line.push(at(x, s.lipY + tr[q * 2 + 1])); }
-      if (cloud[o] >= 0 && lip + cloud[o] <= b * DX) line.push(at(cloud[o], top(cloud[o])));
+      const good = group(o) === 'good', t = cloud[o] < 0 ? 5 : cloud[o + 1], n = Math.ceil(t / 0.1) + 1, tr = sim.trace(launch(s, cloud[o + 3], cloud[o + 8], cloud[o + 9], cloud[o + 7]), 10, Math.max(2, Math.round(5 / 0.1) + 1)), line = [], way = tan(lateral[i * 3 + 1]), at = (x, y) => [x, y, lateral[i * 3] + x * way];
+      for (let q = 0; q < n && q < 51; q++) { const x = tr[q * 2]; if (cloud[o] >= 0 && x > cloud[o] - 0.3 || lip + x > b * DX) break; line.push(at(x, s.lipY + tr[q * 2 + 1])); }
+      if (cloud[o] >= 0 && lip + cloud[o] <= b * DX) line.push(at(cloud[o], s.lipY + heightAt(cloud[o])));
       if (line.length > 1) crowd.push([line, .035, good ? INK : RED]);
       if (cloud[o] >= 0 && lip + cloud[o] <= b * DX) { const p = line.at(-1); crowd.push([[p, [p[0], p[1] + .12, p[2]]], .16, good ? INK : RED]); }
     } else if (s.nominal[3] > 0) { // the typical rider's centre line, to the landing or the edge of the model
