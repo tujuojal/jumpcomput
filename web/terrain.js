@@ -21,6 +21,7 @@ function fromLatLon(chi, lon, lon0, k0, E0) {
 }
 // Coordinate systems a Finnish file may use, each as a linear map to and from map positions. Over 2 km the error is millimetres.
 function systems(frame) {
+  if (frame.own) return [frame.own];
   const rad = Math.PI / 180, { corner, metres, size } = frame, list = [], c = size / 2, d = size / 4;
   const add = (name, f) => {
     const at = (x, y) => f(corner[0] + metres * x, corner[1] - metres * y), o = at(c, c), l = at(c - d, c), r = at(c + d, c), u = at(c, c - d), v = at(c, c + d);
@@ -44,13 +45,14 @@ function detect(frame, count, xy) {
   }
   return best;
 }
-const elsewhere = (x, y, X, Y) => fail(`This file does not cover this hill, or its coordinates are in a system the planner does not know. The file runs from ${x.toFixed(0)}, ${y.toFixed(0)} to ${X.toFixed(0)}, ${Y.toFixed(0)}. Export it in ETRS-TM35FIN or ETRS-GK26, in metres.`);
+const elsewhere = (x, y, X, Y) => fail(`This file does not cover this hill, or its coordinates are in a system the planner does not know. The file runs from ${x.toFixed(0)}, ${y.toFixed(0)} to ${X.toFixed(0)}, ${Y.toFixed(0)}. Export it in ETRS-TM35FIN or ETRS-GK, in metres, or use it as a hill of its own.`);
 
 // ---- Collecting points. Until the system is known they are kept as they are; after that only those on the map are kept. ----
 class Points {
   constructor(frame) { this.frame = frame; this.n = 0; this.raw = []; this.sys = null; this.p = new Float32Array(3e5); this.box = [1 / 0, 1 / 0, -1 / 0, -1 / 0]; }
   add(X, Y, Z) {
     if (!(Math.abs(Z) < 9000)) return;
+    const f = this.frame.seen; if (f) { if (f.k++ % f.every === 0) { f.xy.push(X, Y); if (f.xy.length > 4e5) { f.xy = f.xy.filter((_, i) => i % 4 < 2); f.every *= 2; } } return; } // only looking where the file is
     if (!this.sys) { this.raw.push(X, Y, Z); if (this.raw.length >= 3e6) this.settle(); return; }
     const [x, y] = this.sys.px(X, Y); if (!(x > 0 && y > 0 && x < this.frame.size && y < this.frame.size)) return;
     if (this.n >= MAX_POINTS) fail('The file has more than 15 million points on this hill. Export it as a grid with 0.5 m or 1 m spacing.');
@@ -62,7 +64,7 @@ class Points {
     this.sys = detect(this.frame, r.length / 3, k => [r[k * 3], r[k * 3 + 1]]); this.raw = [];
     if (this.sys) for (let i = 0; i < r.length; i += 3) this.add(r[i], r[i + 1], r[i + 2]);
   }
-  done() { if (!this.sys) this.settle(); if (!this.sys && this.box[0] === 1 / 0) fail('No points with x, y and height were found in the file.'); if (!this.sys || this.n < 3) elsewhere(...this.box); return this; }
+  done() { if (this.frame.seen) return this; if (!this.sys) this.settle(); if (!this.sys && this.box[0] === 1 / 0) fail('No points with x, y and height were found in the file.'); if (!this.sys || this.n < 3) elsewhere(...this.box); return this; }
 }
 
 // ---- File formats ----
@@ -82,9 +84,10 @@ async function readXyz(file, frame, note) {
       const first = part.slice(0, 2000).map(l => l.trim()).filter(l => /^[-+.\d]/.test(l) && l.length > 4); if (!first.length) continue;
       const l = first[Math.min(3, first.length - 1)], semi = l.includes(';'), comma = !semi && (/,\s/.test(l) || !/\s/.test(l)), deci = !comma && /\d,\d/.test(l);
       const sep = semi ? ';' : comma ? ',' : /\s+/; split = s => { const v = s.trim().split(sep); return deci ? v.map(q => +q.replace(',', '.')) : v.map(Number); };
-      const rows = first.map(split), wide = Math.min(6, rows[0].length); let found = false;
+      const rows = first.map(split), wide = Math.min(6, rows[0].length); let found = !!(frame.seen || frame.own);
+      if (found && rows[0].length > 3 && !(Math.abs(rows[0][0]) >= 1e3 && Math.abs(rows[0][1]) >= 1e3)) col = 1; // a point number first
       for (let c = 0; c + 2 < wide && !found; c++) if (rows.every(r => Number.isFinite(r[c + 2])) && detect(frame, rows.length, k => [rows[k][c], rows[k][c + 1]])) { col = c; found = true; }
-      if (!found) for (let c = 0; c + 2 < wide; c++) if (Math.abs(rows[0][c]) >= 1e5 && Math.abs(rows[0][c + 1]) >= 1e5 && Math.abs(rows[0][c + 2]) < 9000) { col = c; break; }
+      if (!found || frame.seen || frame.own) for (let c = 0; c + 2 < wide; c++) if (Math.abs(rows[0][c]) >= 1e5 && Math.abs(rows[0][c + 1]) >= 1e5 && Math.abs(rows[0][c + 2]) < 9000) { col = c; break; }
     }
     for (const l of part) { if (!l) continue; const v = split(l), Z = v[col + 2]; if (Number.isFinite(v[col]) && Number.isFinite(v[col + 1]) && Number.isFinite(Z)) { pts.add(v[col], v[col + 1], Z); any = true; } else bad++; }
   }
@@ -230,8 +233,8 @@ function mean(a, w, h, r) {
   for (const [L, s, M, t] of [[w, 1, h, w], [h, w, w, 1]]) { const o = new Float32Array(a.length); for (let m = 0; m < M; m++) { let sum = 0; for (let k = 0; k < Math.min(r, L); k++) sum += src[m * t + k * s]; for (let k = 0; k < L; k++) { if (k + r < L) sum += src[m * t + (k + r) * s]; if (k - r - 1 >= 0) sum -= src[m * t + (k - r - 1) * s]; o[m * t + k * s] = sum / (2 * r + 1); } } src = o; }
   return src;
 }
-window.readTerrain = async (file, frame, note = () => {}) => {
-  const got = await parse(file, frame, note), mpp = frame.metres; let sys, x0, y0, x1, y1, step, area;
+window.readTerrain = async (file, frame, note = () => {}, known = null) => {
+  const got = known ?? await parse(file, frame, note), mpp = frame.metres; let sys, x0, y0, x1, y1, step, area;
   note('Building the ground'); await rest();
   const box = f => { x0 = y0 = 1 / 0; x1 = y1 = -1 / 0; f((x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }); };
   if (got.grid) {
@@ -282,6 +285,7 @@ window.readTerrain = async (file, frame, note = () => {}) => {
   }
   note('Fitting it to the survey ground'); await rest();
   for (let pass = 0; pass < 3; pass++) { const add = []; for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) { const k = j * w + i; if (z[k] === z[k]) continue; let q = 0, c = 0; for (const o of [-1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1]) if (z[k + o] === z[k + o]) { q += z[k + o]; c++; } if (c > 4) add.push(k, q / c); } for (let a = 0; a < add.length; a += 2) z[add[a]] = add[a + 1]; if (!add.length) break; } // small holes
+  if (frame.own) return ownGround(z, X0, Y0, s, w, h, step, frame, { name: file.name, kind: got.kind, step, warn: got.warn || '' });
   // Heights may be in another height system: only the shape matters, so the file is moved to match the survey.
   const diff = []; let cells = 0; const every = Math.max(1, Math.floor(w * h / 2e5));
   for (let j = 0, k = 0; j < h; j++) for (let i = 0; i < w; i++, k++) if (z[k] === z[k]) { cells++; z[k] -= frame.ground(X0 + i * s, Y0 + j * s); if (k % every === 0) diff.push(z[k]); }
@@ -291,4 +295,38 @@ window.readTerrain = async (file, frame, note = () => {}) => {
   const d = z.map((v, k) => v === v ? (v - shift) * blend[k] : 0); area = cells * step * step;
   return { x0: X0, y0: Y0, s, w, h, d, blend: Uint8Array.from(blend, v => Math.round(v * 255)), info: { name: file.name, kind: got.kind, system: sys.name, step, area, shift, typical: off[off.length >> 1], wide: off[Math.floor(off.length * .95)], warn: got.warn || '' } };
 };
+// Fits the hill's coarse square to the file, and fills it smoothly where the file has nothing.
+function ownGround(z, x0, y0, s, w, h, step, frame, info) {
+  const n = frame.size, survey = new Float32Array(n * n).fill(NaN); let cells = 0; for (const v of z) if (v === v) cells++;
+  if (cells * step * step < 5000) fail('The file covers too small an area for a jump.');
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = Math.round((x + 0.5 - x0) / s), j = Math.round((y + 0.5 - y0) / s); if (i >= 0 && j >= 0 && i < w && j < h) survey[y * n + x] = z[j * w + i]; }
+  const fill = (a, m) => { // each empty value from a half-size version of the same picture
+    if (m < 2 || !a.includes(NaN)) return a;
+    const k = Math.ceil(m / 2), b = new Float32Array(k * k).fill(NaN);
+    for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) { let q = 0, c = 0; for (let v = 2 * y; v < Math.min(m, 2 * y + 2); v++) for (let u = 2 * x; u < Math.min(m, 2 * x + 2); u++) { const g = a[v * m + u]; if (g === g) { q += g; c++; } } if (c) b[y * k + x] = q / c; }
+    fill(b, k);
+    for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { if (a[y * m + x] === a[y * m + x]) continue; const u = Math.min(Math.max((x - 0.5) / 2, 0), k - 1.001), v = Math.min(Math.max((y - 0.5) / 2, 0), k - 1.001), i = Math.floor(u), j = Math.floor(v), p = u - i, r = v - j; a[y * m + x] = k < 2 ? b[0] : (b[j * k + i] * (1 - p) + b[j * k + i + 1] * p) * (1 - r) + (b[(j + 1) * k + i] * (1 - p) + b[(j + 1) * k + i + 1] * p) * r; }
+    return a;
+  };
+  fill(survey, n);
+  const at = (x, y) => { x = Math.min(Math.max(x - 0.5, 0), n - 1.001); y = Math.min(Math.max(y - 0.5, 0), n - 1.001); const i = Math.floor(x), j = Math.floor(y), p = x - i, r = y - j, k = j * n + i; return (survey[k] * (1 - p) + survey[k + 1] * p) * (1 - r) + (survey[k + n] * (1 - p) + survey[k + n + 1] * p) * r; };
+  const blend = new Uint8Array(w * h), d = new Float32Array(w * h);
+  for (let j = 0, k = 0; j < h; j++) for (let i = 0; i < w; i++, k++) if (z[k] === z[k]) { blend[k] = 255; d[k] = z[k] - at(x0 + i * s, y0 + j * s); }
+  return { survey, fine: { x0, y0, s, w, h, d, blend, info: { ...info, system: 'its own coordinates', area: cells * step * step } } };
+}
+// A hill from the file alone: a square of size * metres placed on the middle of its data. Coordinates may be in any system in metres.
+window.readHill = async (file, size, metres, note = () => {}) => {
+  const seen = { k: 0, every: 1, xy: [] }, got = await parse(file, { seen }, note), g = got.grid, m = g?.m;
+  if (g) for (let k = 0, by = Math.max(1, Math.floor(g.w * g.h / 2e5)); k < g.data.length; k += by) { if (g.data[k] !== g.data[k]) continue; const i = k % g.w, j = Math.floor(k / g.w); seen.xy.push(m[0] + i * m[1] + j * m[2], m[3] + i * m[4] + j * m[5]); }
+  if (got.tin) for (let i = 0; i < got.tin.p.length; i += 3) seen.xy.push(got.tin.p[i], got.tin.p[i + 1]);
+  const sort = o => Float64Array.from({ length: seen.xy.length / 2 }, (_, i) => seen.xy[i * 2 + o]).sort(), X = sort(0), Y = sort(1), n = X.length; if (n < 3) fail('No points with x, y and height were found in the file.');
+  const mid = a => a[n - 1] - a[0] <= size * metres ? (a[0] + a[n - 1]) / 2 : a[n >> 1], north = v => v > 3e6 && v < 9.5e6; let cx = mid(X), cy = mid(Y);
+  if (Math.abs(cx) <= 180 && Math.abs(cy) <= 180 && X[n - 1] - X[0] < 2 && Y[n - 1] - Y[0] < 2) fail('The file is in degrees. Export it in a coordinate system in metres, such as UTM.');
+  if (Math.min(X[n - 1] - X[0], Y[n - 1] - Y[0]) < 20 || Math.max(X[n - 1] - X[0], Y[n - 1] - Y[0]) < 80) fail('The file covers too small an area for a jump. Check that it is in metres.');
+  const swap = got.kind.startsWith('LandXML') || north(cx) && !north(cy); if (swap) [cx, cy] = [cy, cx]; // some files give north first
+  const half = size * metres / 2, corner = [Math.round(cx - half), Math.round(cy + half)];
+  const own = { name: '', swap, px: (a, b) => swap ? [(b - corner[0]) / metres, (corner[1] - a) / metres] : [(a - corner[0]) / metres, (corner[1] - b) / metres], file: (x, y) => { const e = corner[0] + metres * x, v = corner[1] - metres * y; return swap ? [v, e] : [e, v]; } };
+  return { ...await readTerrain(file, { corner, metres, size, own, ground: () => 0 }, note, got.points ? null : got), corner, cut: Math.max(X[n - 1] - X[0], Y[n - 1] - Y[0]) > size * metres };
+};
+window.terrainKit = { lines, readXml }; // used by park.js
 }

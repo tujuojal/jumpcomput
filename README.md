@@ -1,10 +1,10 @@
 # Jump planner
 
-Design a snowboard jump on real terrain and check the speed, the landing and the impact by simulating thousands of riders. The hill is Laajavuori in Jyväskylä, Finland.
+Design a snowboard jump on real terrain and check the speed, the landing and the impact by simulating thousands of riders. It has Laajavuori, Himos, Levi, Pyhä, Ruka, Tahko, Vuokatti and Ylläs in Finland, and opens terrain files of other hills.
 
 **Try it:** https://claude.ai/artifact/6LTaSuH2Vmxs6cxdLYhXbJ
 
-1. Pick a line on the map.
+1. Choose a hill and pick a line on the map.
 2. Read its slope.
 3. Shape the takeoff, tabletop and landing, in side view or 3D, and see how much snow they need.
 4. Send 5,000 riders with varying speed, friction, drag, pop, wind and direction.
