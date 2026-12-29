@@ -209,25 +209,45 @@ function touchdown(j, l, time, x) { // speed along the snow just after landing
   const m = Math.max(1, Math.round(time / 0.01)), t = api.sim().trace(l, 1, m + 1), vx = (t[2 * m] - t[2 * m - 2]) / 0.01, vy = (t[2 * m + 1] - t[2 * m - 1]) / 0.01, s = (groundAt(j, x + 0.125) - groundAt(j, x - 0.125)) / 0.25;
   return Math.max(0, (vx + vy * s) / Math.hypot(1, s));
 }
+// The speed check before a jump: riders faster than j.check.speed (m/s) at station j.check.at brake to it, give or take S.vary; slower riders do not.
+// Automatic: 30 m before the lip, or after the landing before, at the speed that brings the typical rider to the lip in the middle of the safe speeds.
+function speedCheck(j, i, ride) {
+  const own = S.edits?.[i]?.check ?? {}, mode = own.mode ?? 'auto', clear = i ? jumps[i - 1].lip + jumps[i - 1].end + 3 : 0, at = clamp(j.lip - (own.before ?? Math.min(30, j.lip - clear)), i ? Math.min(jumps[i - 1].lip + jumps[i - 1].knuckle, j.lip - 5) : 0, j.lip - 5); // never before the last landing starts
+  let speed = mode === 'own' ? own.speed ?? null : null;
+  if (speed === null && j.win) { const goal = (j.win[0] + j.win[1]) / 2; let a = 0.5, b = 40; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (ride(at, m) < goal) a = m; else b = m; } speed = a; }
+  return { mode, at, speed, on: mode !== 'none' && speed !== null };
+}
+const normals = (n, key) => { let a = key * 7919 + 31; const u = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; return Float64Array.from({ length: n }, () => Math.sqrt(-2 * Math.log(1 - u())) * Math.cos(2 * Math.PI * u())); };
 function send(n = 3000) {
-  const st = api.st(), sim = api.sim(); let from = null; // from[r] = [station, speed] where rider r is back on the snow
-  const ride = (r, j, q, before) => { // q: friction, start speed, drag, pop, wind
-    const skip = before ? Math.round((before[0] - j.lip) / DX) + j.run.length - 1 : 0; if (skip >= j.run.length - 2) return null;
-    return sim.cloud(j.run.slice(Math.max(0, skip)), j.ground, [q[0], 0, q[1], 0, q[2], 0, q[3], 0, q[4], 0, j.lipSlope], 1, 1);
-  };
-  let typical = null; const usual = st.mean;
+  const st = api.st(), sim = api.sim(), usual = st.mean; let from = null, typical = [0, usual[1]]; // from[r] = [station, speed] where rider r is back on the snow
   jumps.forEach((j, i) => {
-    if (!i) { j.cloud = sim.cloud(j.run, j.ground, [...usual.flatMap((m, k) => [m, st.sd[k]]), j.lipSlope], n, seed); j.typical = ride(0, j, usual, null); }
-    else {
-      j.cloud = new Float64Array(n * FIELDS).fill(-1); const first = jumps[0].cloud;
-      for (let r = 0; r < n; r++) { if (!from[r]) continue; const o = r * FIELDS, pop = first[((r + i * 977) % n) * FIELDS + 8], q = ride(r, j, [first[o + 5], from[r][1], first[o + 7], pop, first[o + 9]], from[r]); if (q) j.cloud.set(q, o); } // the same rider, with a new pop
-      j.typical = typical ? ride(0, j, usual.with(1, typical[1]), typical) : null;
-    }
-    const next = (c, o) => { if (!(c[o + 3] > 0) || c[o] < 0) return null; const l = api.launch(j, c[o + 3], c[o + 8], c[o + 9], c[o + 7]); return [j.lip + c[o], touchdown(j, l, c[o + 1], c[o])]; };
-    from = Array.from({ length: n }, (_, r) => next(j.cloud, r * FIELDS)); typical = j.typical ? next(j.typical, 0) : null;
     // Speeds that give a good landing for a typical rider: the widest unbroken range.
     j.sweep = []; j.win = null; let run = null;
     for (let v = 2; v <= 40; v += 0.1) { const r = sim.land(j.ground, api.launch(j, v, usual[3], usual[4], usual[2])); if (!r) continue; j.sweep.push([v, r[0], r[2]]); if (r[0] >= j.knuckle && r[0] <= j.end && r[2] <= st.limit) { if (run && v - run[1] < 0.15) run[1] = v; else run = [v, v]; if (!j.win || run[1] - run[0] > j.win[1] - j.win[0]) j.win = [...run]; } }
+    const last = j.run.length - 1, index = s => clamp(Math.round((s - j.lip) / DX) + last, 0, last);
+    const slide = (a, b, q, v, ground = [0, 0]) => sim.cloud(j.run.slice(a, b + 1), ground, [q[0], 0, v, 0, q[2], 0, q[3], 0, q[4], 0, j.lipSlope], 1, 1); // q: friction, start speed, drag, pop, wind
+    j.check = speedCheck(j, i, (at, v) => slide(index(at), last, usual, v)[3]); const c = j.check, at = index(c.at);
+    // One rider from [station, speed] over the lip. Returns the simulator's numbers, and the speed taken off at the check.
+    const pass = (q, start, cap) => {
+      let a = index(start[0]), v = start[1], cut = 0; if (a >= last - 1) return null;
+      if (cap !== null && a <= at) { if (at - a > 1) v = slide(a, at, q, v)[3]; if (!(v > 0)) { const o = new Float64Array(FIELDS).fill(-1); o[3] = 0; return [o, 0]; } cut = Math.max(0, v - cap); v -= cut; a = at; }
+      return [slide(a, last, q, v, j.ground), cut];
+    };
+    const first = i ? jumps[0].cloud : sim.cloud(j.run, j.ground, [...usual.flatMap((m, k) => [m, st.sd[k]]), j.lipSlope], n, seed), off = normals(n, seed * 31 + i), cuts = []; let passed = 0;
+    if (!i && !c.on) j.cloud = first;
+    if (i || c.on) {
+      const out = new Float64Array(n * FIELDS).fill(-1);
+      for (let r = 0; r < n; r++) {
+        const start = i ? from[r] : [0, first[r * FIELDS + 6]]; if (!start) continue; const o = r * FIELDS, pop = first[(i ? (r + i * 977) % n : r) * FIELDS + 8]; // the same rider, with a new pop
+        const q = pass([first[o + 5], 0, first[o + 7], pop, first[o + 9]], start, c.on ? Math.max(0.5, c.speed + S.vary * off[r]) : null); if (!q) continue;
+        [first[o + 5], start[1], first[o + 7], pop, first[o + 9]].forEach((v, k) => { q[0][5 + k] = v; }); out.set(q[0], o); passed++; if (q[1] > 0.3) cuts.push(q[1]);
+      }
+      j.cloud = out;
+    }
+    cuts.sort((a, b) => a - b); j.braked = { share: passed ? cuts.length / passed : 0, cut: cuts.length ? cuts[cuts.length >> 1] : 0 };
+    j.typical = typical ? pass(usual, typical, c.on ? c.speed : null)?.[0] ?? null : null;
+    const next = (q, o, k) => { if (!(q[o + 3] > 0) || q[o] < 0) return null; const l = api.launch(j, q[o + 3], k[3], k[4], k[2]); return [j.lip + q[o], touchdown(j, l, q[o + 1], q[o])]; };
+    from = Array.from({ length: n }, (_, r) => { const o = r * FIELDS; return next(j.cloud, o, [0, 0, j.cloud[o + 7], j.cloud[o + 8], j.cloud[o + 9]]); }); typical = j.typical ? next(j.typical, 0, usual) : null;
     j.count = { good: 0, hard: 0, short: 0, long: 0, stuck: 0, out: 0 }; for (let o = 0; o < j.cloud.length; o += FIELDS) j.count[group(j, o)]++;
     // Highest load in the takeoff, with the curve averaged over 2 m so that the edges between flat faces do not count as sharp bends.
     const v2 = (j.typical?.[3] ?? 0) ** 2; j.load = 0; if (v2 > 0) for (let s = Math.max(1.5, j.lip - 25); s <= j.lip - 1; s += 0.25) { const m = Math.atan((prof.at(s + 1) - prof.at(s - 1)) / 2), b = (grade(s, s + 1) - grade(s - 1, s)) * Math.PI / 180; j.load = Math.max(j.load, Math.cos(m) + Math.max(0, v2 + 19.62 * (j.z - prof.at(s))) * b * Math.cos(m) / 9.81); }
@@ -258,7 +278,7 @@ function drawProfile(svg, a, b, detail) {
   const X = s => num((s - a) * k), Y = z => num((top - z) * k), d = f => f.map(([s, z], i) => (i ? 'L' : 'M') + X(s) + ' ' + Y(z)).join(''), txt = (x, y, t, at = 'middle', c = '#fff') => `<text x="${x}" y="${y}" text-anchor="${at}" fill="${c}" font-size="15" font-weight="600">${t}</text>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${num(Hh)}`); svg.style.height = Hh + 'px';
   let h = `<rect width="${W}" height="${Hh}" fill="${detail ? '#c9b5df' : '#d8cbe8'}"/><path d="${d(zs)}L${W} ${Hh}L0 ${Hh}Z" fill="${detail ? '#fff' : '#3a2a57'}"/>`;
-  if (!detail) jumps.forEach((q, i) => { const x = +X(q.lip), y = +Y(q.z) - 18; h += `<g data-j="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="22" fill="transparent"/><circle cx="${x}" cy="${y}" r="13" fill="${i === sel ? '#c9330f' : '#20152f'}"/>${txt(x, y + 5, i + 1)}</g>`; });
+  if (!detail) jumps.forEach((q, i) => { if (q.check.on) { const x = X(q.check.at), y = +Y(prof.at(q.check.at)); h += `<path d="M${x} ${y - 16}V${y}" stroke="#c9330f" stroke-width="3"/>`; } const x = +X(q.lip), y = +Y(q.z) - 18; h += `<g data-j="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="22" fill="transparent"/><circle cx="${x}" cy="${y}" r="13" fill="${i === sel ? '#c9330f' : '#20152f'}"/>${txt(x, y + 5, i + 1)}</g>`; });
   else if (j) {
     const L = j.lip, sim = api.sim();
     for (let r = 0; r < 160; r++) {
@@ -282,13 +302,15 @@ function show() {
   $('pk-info').innerHTML = `<li><b></b>${D.side ? `, a side profile ${num(D.len, 0)} m long` : `, ${D.n.toLocaleString('en')} faces, ${num(D.w, 0)} × ${num(D.h, 0)} m seen from above`}, ${num(D.drop, 0)} m from top to bottom</li><li>${jumps.length ? `${jumps.length} takeoff${jumps.length > 1 ? 's' : ''} found on this line` : 'No takeoffs found on this line. Drag the line over the takeoffs, check the units, or add one by hand.'}</li>` + (prof.holes > 0.5 ? `<li class="warn">The line is off the surface for ${num(prof.holes)} m.</li>` : ''); $('pk-info').querySelector('b').textContent = S.name;
   $('pk-unit').value = String(S.scale); if ($('pk-unit').selectedIndex < 0) $('pk-unit').value = '1';
   const used = [...new Set(raw.l)]; $('pk-layers').hidden = used.length < 2; $('pk-layer').replaceChildren(...[-1, ...used].map(i => { const o = document.createElement('option'); o.value = i; o.textContent = i < 0 ? 'All layers, highest surface' : raw.layers[i]; return o; })); $('pk-layer').value = S.layer;
-  $('pk-table').innerHTML = jumps.length ? '<tr><th>Jump</th><th>Speed at the lip</th><th>Safe speeds</th><th>Good landings</th><th>Takeoff</th><th>To knuckle</th></tr>' + jumps.map((j, i) => { const v = q90(j, 3), up = j.count, n = j.cloud.length / FIELDS; return `<tr><td><button class="btn" data-j="${i}" aria-pressed="${i === sel}">${i + 1}</button></td><td>${v ? `${kmh(v[0])}–${kmh(v[1])} km/h` : 'Nobody gets here'}</td><td>${j.win && j.win[1] - j.win[0] > 0.3 ? `${kmh(j.win[0])}–${kmh(j.win[1])} km/h` : 'None'}</td><td>${pc(up.good, n)}</td><td>${num(ang(j.lipSlope))}°</td><td>${num(j.knuckle)} m</td></tr>`; }).join('') : '';
+  $('pk-table').innerHTML = jumps.length ? '<tr><th>Jump</th><th>Speed check</th><th>Speed at the lip</th><th>Safe speeds</th><th>Good landings</th><th>Takeoff</th><th>To knuckle</th></tr>' + jumps.map((j, i) => { const v = q90(j, 3), up = j.count, n = j.cloud.length / FIELDS; return `<tr><td><button class="btn" data-j="${i}" aria-pressed="${i === sel}">${i + 1}</button></td><td>${j.check.on ? `${kmh(j.check.speed)} km/h, ${num(j.lip - j.check.at, 0)} m before` : 'None'}</td><td>${v ? `${kmh(v[0])}–${kmh(v[1])} km/h` : 'Nobody gets here'}</td><td>${j.win && j.win[1] - j.win[0] > 0.3 ? `${kmh(j.win[0])}–${kmh(j.win[1])} km/h` : 'None'}</td><td>${pc(up.good, n)}</td><td>${num(ang(j.lipSlope))}°</td><td>${num(j.knuckle)} m</td></tr>`; }).join('') : '';
   const j = jumps[sel]; if (!j) { draw(); return; }
   const n = j.cloud.length / FIELDS, c = j.count, t = j.typical, in_ = j.sweep.filter(q => q[1] >= j.knuckle && q[1] <= j.end).map(q => q[2]); let steep = 0; for (let x = j.knuckle; x < j.end - 2; x += 0.25) steep = Math.min(steep, ang((groundAt(j, x + 2) - groundAt(j, x)) / 2)); let dip = j.z; for (let s = Math.max(0, j.lip - 25); s < j.lip; s += 0.25) dip = Math.min(dip, prof.at(s)); let crest = -99; for (let x = 1; x <= j.knuckle + 3; x += 0.25) crest = Math.max(crest, groundAt(j, x));
   const warn = []; if (!t || !(t[3] > 0)) warn.push('The typical rider does not get over this lip.'); else if (t[0] < 0 || t[0] > j.end) warn.push('The typical rider flies past the landing.'); else if (t[0] < j.knuckle) warn.push('The typical rider lands before the knuckle.'); else if (t[2] > st.limit) warn.push(`The typical rider lands harder than your ${num(st.limit, 2)} m limit.`); if (j.load > st.load) warn.push(`${num(j.load)} g in the takeoff curve, over your ${num(st.load)} g limit.`);
   $('pk-name').textContent = `Jump ${sel + 1}`;
   $('pk-list').innerHTML = warn.map(w => `<li class="warn">${w}</li>`).join('') + [t && t[3] > 0 ? `Typical rider: ${kmh(t[3])} km/h at the lip${t[0] >= 0 ? `, lands ${num(t[0])} m out, impact ${num(t[2], 2)} m, ${num(t[1])} s in the air` : ''}` : '', `Landings: ${[['good', 'good'], ['hard', 'too hard'], ['short', 'short'], ['long', 'too far'], ['stuck', 'too slow for the lip'], ['out', 'out of the park before this jump']].filter(g => c[g[0]]).map(g => `${pc(c[g[0]], n)} ${g[1]}`).join(', ')}`, in_.length ? `Impact on the landing, typical pop: ${num(Math.min(...in_), 2)}–${num(Math.max(...in_), 2)} m equivalent fall height` : '', `Takeoff: ${num(ang(j.lipSlope))}°, lip ${num(j.z - dip)} m above the lowest point before it${j.load ? `, ${num(j.load)} g in the curve` : ''}`, `Highest point of the knuckle: ${num(Math.abs(crest), 2)} m ${crest >= 0 ? 'above' : 'below'} the lip`, `Landing: ${num(j.end - j.knuckle)} m long, steepest 2 m ${num(-steep)}°`].filter(Boolean).map(r => `<li>${r}</li>`).join('');
-  $('pk-lip').value = num(j.lip, 2); $('pk-knuckle').value = num(j.knuckle); $('pk-end').value = num(j.end); $('pk-limit').value = st.limit; draw();
+  $('pk-lip').value = num(j.lip, 2); $('pk-knuckle').value = num(j.knuckle); $('pk-end').value = num(j.end); $('pk-limit').value = st.limit;
+  for (const m of ['auto', 'own', 'none']) $('pk-c-' + m).setAttribute('aria-pressed', j.check.mode === m); $('pk-before').value = num(j.lip - j.check.at); $('pk-speed').value = j.check.speed === null ? '' : num(j.check.speed * 3.6); $('pk-vary').value = num(S.vary * 3.6); $('pk-before').disabled = $('pk-speed').disabled = j.check.mode === 'none';
+  $('pk-braked').textContent = !j.check.on ? (j.check.mode === 'auto' ? 'No speed check, because no speed gives a good landing here.' : 'Riders come in with all the speed they have.') : j.braked.share > 0 ? `${pc(j.braked.share, 1)} of riders brake here, typically by ${kmh(j.braked.cut)} km/h.` : 'Nobody comes in fast enough to brake here.'; draw();
 }
 function keep() { try { localStorage.setItem('jumppark1', JSON.stringify(S)); } catch {} }
 const say = t => { $('pk-msg').textContent = t; };
@@ -301,7 +323,7 @@ async function load(got, name) {
   let lo = [1 / 0, 1 / 0], hi = [-1 / 0, -1 / 0]; const see = (x, y) => { lo = [Math.min(lo[0], x), Math.min(lo[1], y)]; hi = [Math.max(hi[0], x), Math.max(hi[1], y)]; };
   if (got.t.length) for (let i = 0; i < got.p.length; i += 3) see(got.p[i], got.p[i + 1]); else for (const l of got.lines) for (const q of l) see(q[0], q[1]);
   const size = Math.max(hi[0] - lo[0], hi[1] - lo[1]), scale = [got.unit, 1, 0.001, 0.01, 0.3048].find(u => u && size * u > 15 && size * u < 5000) ?? (got.unit || 1); // CAD files often name the wrong unit
-  raw = got; S = { name, scale, layer: -1, line: null, edits: null }; sel = 0; const ok = update();
+  raw = got; S = { name, scale, layer: -1, line: null, edits: null, vary: 3 / 3.6 }; sel = 0; const ok = update();
   if (ok && got.unit && scale !== got.unit) say('The unit named in the file gives an unlikely size, so another one is used. Check it below.');
   if (ok && name !== 'Example park') await api.store('readwrite', s => s.put({ got, name }, 'park'));
 }
@@ -318,7 +340,9 @@ function setup() {
   const choose = e => { const b = e.target.closest('[data-j]'); if (b) { sel = +b.dataset.j; show(); } }; $('pk-table').onclick = choose; $('pk-all').onclick = choose;
   const number = (id, f) => { $(id).onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) { f(v); update(2); } else show(); }; };
   const fix = () => { S.edits = { lips: jumps.map(j => j.lip), ...Object.fromEntries(jumps.map((j, i) => [i, S.edits?.[i] ?? {}])) }; };
-  number('pk-lip', v => { fix(); const a = jumps[sel - 1]?.lip ?? 0, b = jumps[sel + 1]?.lip ?? prof.len; S.edits.lips[sel] = clamp(v, a + 5, b - 5); }); number('pk-knuckle', v => { fix(); S.edits[sel].knuckle = clamp(v, 0.5, jumps[sel].end - 1); }); number('pk-end', v => { fix(); S.edits[sel].end = clamp(v, jumps[sel].knuckle + 1, 120); }); number('pk-limit', v => api.limit(clamp(v, 0.2, 5)));
+  const check = c => { fix(); S.edits[sel].check = c; };
+  number('pk-lip', v => { fix(); const a = jumps[sel - 1]?.lip ?? 0, b = jumps[sel + 1]?.lip ?? prof.len; S.edits.lips[sel] = clamp(v, a + 5, b - 5); }); number('pk-knuckle', v => { fix(); S.edits[sel].knuckle = clamp(v, 0.5, jumps[sel].end - 1); }); number('pk-end', v => { fix(); S.edits[sel].end = clamp(v, jumps[sel].knuckle + 1, 120); }); number('pk-before', v => check({ mode: 'own', before: Math.max(5, v), speed: jumps[sel].check.mode === 'own' ? jumps[sel].check.speed : null })); number('pk-speed', v => check({ mode: 'own', before: jumps[sel].lip - jumps[sel].check.at, speed: clamp(v, 0, 140) / 3.6 })); number('pk-vary', v => { S.vary = clamp(v, 0, 30) / 3.6; }); for (const m of ['auto', 'own', 'none']) $('pk-c-' + m).onclick = () => { check(m === 'own' ? { mode: m, before: jumps[sel].lip - jumps[sel].check.at, speed: jumps[sel].check.speed } : { mode: m }); update(2); };
+  number('pk-limit', v => api.limit(clamp(v, 0.2, 5)));
   $('pk-add').onclick = () => { fix(); const s = clamp(jumps.length ? jumps[sel].lip + 40 : prof.len / 2, 10, prof.len - 10), lips = [...S.edits.lips, s].sort((a, b) => a - b); S.edits = { lips }; sel = lips.indexOf(s); update(2); $('pk-lip').focus(); };
   $('pk-remove').onclick = () => { S.edits = { lips: jumps.map(j => j.lip).filter((_, i) => i !== sel) }; update(2); };
   const c = $('pk-map'), at = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, fingers = new Map(); let hold = null;
@@ -340,6 +364,6 @@ window.openPark = async a => {
   if (api) { if (S && D) { findJumps(); send(); show(); } return; }
   api = a; setup(); let kept = null; try { kept = JSON.parse(localStorage.getItem('jumppark1')); } catch {}
   if (!kept) return; const file = kept.name === 'Example park' ? { got: example(), name: kept.name } : (await api.store('readonly', s => s.get('park')))?.value;
-  if (file?.name === kept.name && !S) { raw = file.got; S = kept; update(); }
+  if (file?.name === kept.name && !S) { raw = file.got; S = { vary: 3 / 3.6, ...kept }; update(); }
 };
 }
