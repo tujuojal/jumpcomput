@@ -859,16 +859,21 @@ function stage() {
   $('solid').hidden = $('names').hidden = !solid(); $('looks').hidden = step !== 'map'; $('filter').hidden = step !== 'ride'; $('views').hidden = step !== 'jump' && step !== 'ride';
 }
 // The About page replaces the planner; the step underneath stays as it was.
-function about(open) {
-  $('about').hidden = !open; document.querySelector('main').hidden = open; $('b-about').toggleAttribute('aria-current', open);
+function about(open, park = false) {
+  $('about').hidden = !open; $('park').hidden = !park; document.querySelector('main').hidden = open || park; $('b-about').toggleAttribute('aria-current', open); $('b-park').toggleAttribute('aria-current', park);
+  if (park) document.querySelectorAll('#nav button').forEach(b => b.removeAttribute('aria-current'));
   if (!open) return;
   document.querySelectorAll('#nav button').forEach(b => b.removeAttribute('aria-current'));
   const f = v => String(+v.toPrecision(3)), rows = [['Snow friction', 'μ', 1, ''], ['Speed at the start', 'v(0)', 1, ' m/s'], ['Air drag', 'k', 1, ' m⁻¹'], ['Pop height', 'h<sub>pop</sub>', 100, ' cm'], ['Wind along the line', 'w', 1, ' m/s']].map((r, i) => [...r, st.mean[i], st.sd[i]]).concat([['Sideways at the lip', 'z₀', 1, ' m'], ['Direction at the lip', 'φ', 1, '°']].map((r, i) => [...r, st.drift[i], st.spread[i]]));
   $('a-values').innerHTML = rows.map(([n, sym, k, u, m, d], i) => `<tr><td>${n}</td><td><i>${sym}</i></td><td>${f(m * k)}${u}</td><td>${f(d * k)}${u}</td><td>${i ? 'Assumed' : m >= .023 && m <= .14 ? 'Assumed, mean within measured range [1]' : 'Outside measured range [1]'}</td></tr>`).join('');
 }
 function go(name, push = true) {
-  about(name === 'about');
-  if (name === 'about') { if (push && location.hash !== '#about') { try { history.pushState(null, '', '#about'); } catch {} } scrollTo(0, 0); return; }
+  about(name === 'about', name === 'park');
+  if (name === 'about' || name === 'park') {
+    if (push && location.hash !== '#' + name) { try { history.pushState(null, '', '#' + name); } catch {} } scrollTo(0, 0);
+    if (name === 'park' && sim) openPark({ sim: () => sim, st: () => st, launch, store, limit: v => { set('limit', v); refresh(); } });
+    return;
+  }
   step = STEPS[name] ? name : 'map'; drawing = 0; pick = -1; tip('');
   $('ttl').textContent = STEPS[step][1]; $('sub').textContent = STEPS[step][2];
   document.querySelectorAll('[data-s]').forEach(e => { e.hidden = e.dataset.s !== step; });
@@ -881,7 +886,7 @@ function setup() {
   START = { ...BLANK, a: [450, 500], b: [550, 500] }; st = structuredClone(START);
   $('nav').innerHTML = Object.entries(STEPS).map(([k, v]) => `<button data-g="${k}">${v[0]}</button>`).join('');
   $('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.g); };
-  $('b-about').onclick = () => go('about'); $('f-about').onclick = e => { e.preventDefault(); go('about'); };
+  $('b-about').onclick = () => go('about'); $('b-park').onclick = $('to-park').onclick = () => go('park'); $('pk-riders').onclick = () => go('ride'); $('f-about').onclick = e => { e.preventDefault(); go('about'); };
   document.querySelectorAll('.toc a').forEach(a => { a.onclick = e => { e.preventDefault(); $(a.dataset.to).scrollIntoView(); }; }); // keeps the page's address
   $('c-snow').innerHTML = ctl('snow'); $('c-smooth').innerHTML = ctl('smooth'); $('c-kick').innerHTML = ['height', 'angle', 'straight', 'kick'].map(k => ctl(k)).join(''); $('c-deck').innerHTML = ['table', 'knuckle', 'round', 'step', 'back'].map(k => ctl(k)).join(''); $('c-land').innerHTML = `<div data-land="straight">${ctl('land') + ctl('length')}</div><div data-land="even">${ctl('efh') + ctl('length', '-e') + ctl('steep', '-l')}</div>` + ctl('runout') + ctl('width');
   for (const k of ['straight', 'even']) $('l-' + k).onclick = () => { if (st.landing === k) return; remember(); st.landing = k; if (even(st)) st.knuckle = knuckleFor(st, st.length); refresh(); };
@@ -959,8 +964,8 @@ async function start(kept) {
     let own; [sim, own] = await Promise.all([loadSim(), Promise.race([store('readonly', s => s.get('own')), new Promise(r => setTimeout(r, 1500))])]); mine = own?.value ?? null;
     const was = kept?.st?.place, place = was === 'own' && mine || HILLS.some(h => h.place === was) ? was : HOME;
     await openHill(place, was === 'own' && !mine ? keptPlan(HOME) : kept);
-    const at = location.hash.slice(1); go(at === 'about' ? kept?.step : at || kept?.step || 'map', false); fitLine(); show(); showHill(); if (at === 'about') go(at, false);
-    const ro = new ResizeObserver(() => { if ($('about').hidden) paint(); }); ro.observe($('stage'));
+    const at = location.hash.slice(1); const page = at === 'about' || at === 'park'; go(page ? kept?.step : at || kept?.step || 'map', false); fitLine(); show(); showHill(); if (page) go(at, false);
+    const ro = new ResizeObserver(() => { if ($('about').hidden && $('park').hidden) paint(); }); ro.observe($('stage'));
   } catch (e) { console.error(e); $('ttl').textContent = 'The planner could not start'; $('sub').textContent = 'This browser could not run the simulator or read the map. Try a recent version of Chrome, Safari or Firefox.'; }
 }
 if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d)); else start(window.claude?.hot?.data ?? {});
