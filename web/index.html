@@ -142,7 +142,7 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 <li><b>Your own hill:</b> the ground comes only from your file, in the file’s own coordinates and heights. Where the file has no data, the ground is a smooth guess, so keep the line inside it.</li>
 <li><b>Imported ground:</b> replaces the survey where the file has data, on a grid of 0.5, 1 or 2 m. Points and lines are joined into triangles with sides of at most 20 m. The file’s median height difference from the survey is removed, because it may use another height system, so an error in its absolute height does not show. It blends into the survey over 3 m inside its edge. The smoothing is 1 m by default instead of 3 m.</li>
 <li><b>Base:</b> the whole line gets a packed base of at least 0.5 m, or the natural snow depth if that is larger.</li>
-<li><b>Takeoff:</b> a circular arc tangent to the hill, then a straight part up to the lip. The radius follows from the height, the angle and the straight length.</li>
+<li><b>Takeoff:</b> a circular arc tangent to the hill, then a straight part up to the lip. The radius follows from the height, the angle and the straight length. The snow is shaped on top of the real hill, using the hill’s slope over the last 0.5 m before the lip, so the finished surface leaves the lip at the angle you set.</li>
 <li><b>Tabletop and landing:</b> a straight deck and a straight or constant-impact landing, joined by parabolic blends at the knuckle and in the run-out.</li>
 <li><b>Across the line:</b> the finished surface is level over the set width, and the sides are 45° banks down to the snow. The packed in-run follows the ground’s own cross-slope.</li></ul>
 <div class="f">V = Σ max(0, finished surface − natural snow surface) Δx Δz</div>

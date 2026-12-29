@@ -239,7 +239,8 @@ function takeoff(p, slope, space) {
 }
 function build(p) {
   const { n, y } = prof, L = lipAt(p), lip = L * DX, hillAt = m => base(p, m);
-  const slope = (hillAt(lip + 2) - hillAt(lip - 6)) / 8, lipSlope = tan(p.angle), d = Math.max(0.05, lipSlope - slope);
+  const slope = (hillAt(lip) - hillAt(lip - 2 * DX)) / (2 * DX), // the hill at the lip itself, so that hill and snow together end at p.angle
+    lipSlope = tan(p.angle), d = Math.max(0.05, lipSlope - slope);
   const { S, T, R, bow } = takeoff(p, slope, lip - 2), reach = T + S, grow = p.height / (bow(T) + d * S);
   const run = Array.from({ length: L + 1 }, (_, i) => { const u = i * DX - lip + reach; return hillAt(i * DX) + (u <= 0 ? 0 : (u <= T ? bow(u) : bow(T) + d * (u - T)) * grow); });
   const lipY = run[L], back = Math.min(p.back, p.table - 1), deckY = lipY - p.step, kn = hillAt(lip + p.table) + p.knuckle;
