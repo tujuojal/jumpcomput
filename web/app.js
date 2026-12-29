@@ -8,6 +8,8 @@ const PRESETS = {
   Small: { height: 1.1, angle: 8, straight: 0.5, back: 0.5, step: 0.3, table: 4, rise: -0.3, round: 2, length: 10, aim: 40, fall: 0.6, runout: 6, kick: 5, width: 8 },
   Medium: { height: 3, angle: 20, straight: 0.5, back: 1, step: 0.5, table: 9, rise: -0.3, round: 3, length: 17, aim: 40, fall: 0.9, runout: 10, kick: 5, width: 10 },
   Large: { height: 6.4, angle: 30, straight: 0.5, back: 1, step: 0.8, table: 12, rise: 0.2, round: 4, length: 24, aim: 25, fall: 1.4, runout: 14, kick: 5, width: 14 },
+  // How resorts usually build: takeoff where a flat begins, 16 m to the knuckle, its highest point (crest) just above the lip, landing at most 38 degrees.
+  Park: { height: 3, angle: 20, straight: 0.5, back: 1, step: 0.5, table: 16, crest: 0.1, round: 4, length: 20, aim: 40, fall: 1, runout: 12, kick: 5, width: 12, steep: 38, flat: true },
 };
 const BLANK = { lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, kick: 5, width: 8, smooth: 1,
   snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: '', preset: 'Medium', landing: 'even', efh: 0.5, mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], drift: [0, 0], spread: [0.5, 2], version: 4 };
@@ -278,12 +280,14 @@ function findDrop(p) {
   while (b - a > 1) { const m = a + b >> 1; if (miss(m) > 0) a = m; else b = m; }
   return { drop: a * DX, miss: miss(a) };
 }
+// Highest point of the snow between the deck start and just past the knuckle, compared with the lip.
+const crest = (s, p) => { let y = -99; for (let x = s.back; x <= p.table + 3; x += DX) y = Math.max(y, s.top(x) - s.lipY); return y; };
 // Moves a design to its place on the hill. The knuckle keeps its height compared with the lip, and the landing
 // its length, unless that makes it steeper than the limit: then it gets longer. Also finds the drop-in.
-function settle(p, rise) {
-  const m = lipAt(p) * DX, q = { ...p };
-  q.knuckle = +clamp(base(p, m) + p.height + rise - base(p, m + p.table), 0.2, CTL.knuckle[2]).toFixed(2);
-  q.length = even(q) ? evenLanding(q).length : +clamp(Math.max(p.length, lengthFor(q, st.steep)), 4, CTL.length[2]).toFixed(1);
+function settle(p, rise, top) {
+  const m = lipAt(p) * DX, q = { ...p }, lift = r => { q.knuckle = +clamp(base(p, m) + p.height + r - base(p, m + p.table), 0.2, CTL.knuckle[2]).toFixed(2); };
+  if (top === undefined) lift(rise); else { let a = -3, b = 2; for (let i = 0; i < 9; i++) { lift((a + b) / 2); if (crest(build(q), q) < top) a = (a + b) / 2; else b = (a + b) / 2; } }
+  q.length = even(q) ? evenLanding(q).length : +clamp(Math.max(p.length, lengthFor(q, p.steep)), 4, CTL.length[2]).toFixed(1);
   const d = findDrop(q); q.drop = d.drop;
   return { q, d };
 }
@@ -291,20 +295,21 @@ function settle(p, rise) {
 // or, with `least`, where the same soft landing takes the least snow.
 function placeJump(least = false) {
   const preset = PRESETS[st.preset];
-  const { fall = Math.max(shape ? shape.nominal[2] : 0, 0.6 * st.limit), rise = shape ? shape.kn - shape.lipY : 0, ...dims } = preset || {}, soft = even(st) ? Math.max(fall, 1.2 * st.efh) : fall, all = [];
+  const { fall = Math.max(shape ? shape.nominal[2] : 0, 0.6 * st.limit), rise = shape ? shape.kn - shape.lipY : 0, crest: high, flat, ...dims } = preset || {}, soft = even(st) ? Math.max(fall, 1.2 * st.efh) : fall, all = [];
   for (let lip = 16; lip <= Math.max(16, prof.len - 20); lip += 1) {
     const p = { ...st, ...dims, lip }, k = lip + p.table;
     if (lip > 16 && lip > prof.len - room(p)) continue;
-    all.push([(base(p, k) - base(p, k + p.length)) / p.length, p]);
+    const grade = (a, b) => (base(p, a) - base(p, b)) / (b - a), land = grade(k, k + p.length);
+    all.push([flat ? land - 1.5 * Math.abs(grade(lip, k)) + 0.5 * grade(Math.max(0, lip - 25), lip - 5) : land, p]); // flat: under the deck, between two slopes
   }
   let best = null;
   if (least) {
-    const look = p => { const t = settle(p, rise); if (Math.abs(t.d.miss) > 0.5 || t.q.lip > prof.len - room(t.q)) return; const s = build(t.q), f = sim.cloud(s.ride, s.ground, inputs(t.q, true), 1, 1)[2]; if (!(f >= 0 && f <= soft)) return; t.fill = s.fill; if (!best || t.fill < best.fill) best = t; };
+    const look = p => { const t = settle(p, rise, high); if (Math.abs(t.d.miss) > 0.5 || t.q.lip > prof.len - room(t.q)) return; const s = build(t.q), f = sim.cloud(s.ride, s.ground, inputs(t.q, true), 1, 1)[2]; if (!(f >= 0 && f <= soft)) return; t.fill = s.fill; if (!best || t.fill < best.fill) best = t; };
     all.forEach(([, p], i) => { if (i % 4 === 0) look(p); });
     if (best) { const mid = best.q.lip; all.forEach(([, p]) => { if (p.lip !== mid && Math.abs(p.lip - mid) < 4) look(p); }); Object.assign(st, best.q); return true; }
   }
   all.sort((a, b) => b[0] - a[0]);
-  for (const [, p] of all) { const t = settle(p, rise), m = Math.abs(t.d.miss) + Math.max(0, t.q.lip - prof.len + room(t.q)); if (!best || m < best.m) best = { ...t, m }; if (m <= 0.5) break; }
+  for (const [, p] of all) { const t = settle(p, rise, high), m = Math.abs(t.d.miss) + Math.max(0, t.q.lip - prof.len + room(t.q)); if (!best || m < best.m) best = { ...t, m }; if (m <= 0.5) break; }
   Object.assign(st, best.q);
   return !least && best.m < 3;
 }
@@ -401,7 +406,7 @@ function show() {
   if (load > st.load) warn.push([`${num(load)} g in the takeoff curve, over your ${num(st.load)} g limit. Lower the takeoff angle, shorten the straight part or raise the lip.`]);
   warn.push(...reachInfo(s));
   const tilt = deg(s.deck);
-  $('jumpinfo').innerHTML = li([...warn, `${whole(s.fill)} m³ of packed snow to add`, ...(s.away > 5 ? [`${whole(s.away)} m³ of snow to push away`] : []), `Hill under the landing: ${num(deg(s.hillSlope))}°. Steepest 10 m on this line: ${num(hi)}°`, ...evenInfo(s), `Deck: ${num(st.table - s.back)} m, ${Math.abs(tilt) < 0.25 ? 'level' : `${num(Math.abs(tilt))}° ${tilt > 0 ? 'uphill' : 'downhill'}`}`, `Knuckle: ${num(Math.abs(s.lipY - s.kn), 2)} m ${s.kn > s.lipY ? 'above' : 'below'} the lip`, `Takeoff curve: ${num(s.T)} m long, radius about ${num(s.curve, 0)} m, ${num(load)} g on the legs`]);
+  $('jumpinfo').innerHTML = li([...warn, `${whole(s.fill)} m³ of packed snow to add`, ...(s.away > 5 ? [`${whole(s.away)} m³ of snow to push away`] : []), `Hill under the landing: ${num(deg(s.hillSlope))}°. Steepest 10 m on this line: ${num(hi)}°`, ...evenInfo(s), `Deck: ${num(st.table - s.back)} m, ${Math.abs(tilt) < 0.25 ? 'level' : `${num(Math.abs(tilt))}° ${tilt > 0 ? 'uphill' : 'downhill'}`}`, `Highest point of the knuckle: ${num(Math.abs(crest(s, st)), 2)} m ${crest(s, st) >= 0 ? 'above' : 'below'} the lip`, `Hill under the deck: ${num(deg((base(st, s.lip) - base(st, s.lip + st.table)) / st.table))}°, above the takeoff: ${num(deg((base(st, Math.max(0, s.lip - 30)) - base(st, s.lip - 5)) / Math.min(25, s.lip - 5)))}°`, `Takeoff curve: ${num(s.T)} m long, radius about ${num(s.curve, 0)} m, ${num(load)} g on the legs`]);
   const off = []; for (let i = 0; i < R.N; i++) if (cloud[i * FIELDS] >= 0 && cloud[i * FIELDS + 3] > 0) off.push(Math.abs(lateral[i * 3 + 2])); off.sort((a, b) => a - b);
   $('outcomes').innerHTML = GROUPS.filter(g => g[0] !== 'stuck' && g[0] !== 'side' || R.count[g[0]]).map(g => bar(g[1], R.count[g[0]] / R.N, pc(R.count[g[0]], R.N), g[2])).join('') + `<p class="note">${whole(R.N)} simulated riders.</p>` + (off.length > 20 ? `<p class="note">Sideways, 95% land within ±${num(quant(off, .95))} m of the centre line and 99% within ±${num(quant(off, .99))} m. The landing is ${num(st.width)} m wide, so ±${num(st.width / 2)} m.</p>` : '');
   $('drivers').innerHTML = R.falls.length > 20 ? FACTORS.map((f, i) => [f[0], R.r2[i] / R.total]).sort((a, b) => b[1] - a[1]).map(([n, r]) => bar(n, r, pc(r, 1), 'light-dark(#6a4ba3,#a88be0)')).join('') : '<p>Too few riders land to tell.</p>';
@@ -676,7 +681,7 @@ function drawSide() {
   }
   svg.innerHTML = h;
 }
-let grab = null, picked = -1;
+let grab = null, picked = -1, refit = false; // refit: the map was hidden when another line was opened
 svg.addEventListener('pointerdown', e => {
   if (step === 'map' || step === 'slope') return;
   const p = xy(e, svg), i = nearest(p);
@@ -725,6 +730,35 @@ const pack = () => ({ st, step });
 // The plan is kept twice: as the latest, and as this hill's own.
 function keep() { if (!HILL) return; try { const t = JSON.stringify(pack()); localStorage.setItem('jumpplan1', t); localStorage.setItem('jumpplan1:' + st.place, t); } catch {} window.claude?.hot?.snapshot?.(pack); }
 const keptPlan = place => { try { return JSON.parse(localStorage.getItem('jumpplan1' + (place ? ':' + place : ''))); } catch { return null; } };
+// ---- Saved designs: a list in localStorage, newest first. Each is { name, hill, time, st }. ----
+const designs = () => { try { const a = JSON.parse(localStorage.getItem('jumpdesigns1')); return Array.isArray(a) ? a.filter(d => d?.st && typeof d.name === 'string') : []; } catch { return []; } };
+const putDesigns = a => { try { localStorage.setItem('jumpdesigns1', JSON.stringify(a)); return true; } catch { return false; } };
+const said = t => { $('saved-msg').textContent = t; };
+function showDesigns() {
+  const box = $('designs'); box.replaceChildren();
+  for (const d of designs()) {
+    const row = document.createElement('li'), text = document.createElement('span'), small = document.createElement('small'), make = (label, f) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.setAttribute('aria-label', `${label} ${d.name}`); b.onclick = () => f(b); return b; };
+    text.textContent = d.name; small.textContent = `${d.hill}, ${new Date(d.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`; text.append(small);
+    row.append(text, make('Open', () => openDesign(d.st, d.name, d.hill)), make('Delete', b => {
+      if (b.dataset.sure) { putDesigns(designs().filter(q => q.time !== d.time || q.name !== d.name)); showDesigns(); said(`${d.name} deleted.`); return; }
+      b.dataset.sure = 1; b.textContent = 'Tap again to delete'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Delete'; }, 4000);
+    }));
+    box.append(row);
+  }
+}
+function saveDesign() {
+  const name = $('design-name').value.trim().slice(0, 60) || `${HILL.name} ${num(st.table, 0)} m`, all = designs(), old = all.some(d => d.name === name && d.hill === HILL.name);
+  const ok = putDesigns([{ name, hill: HILL.name, time: Date.now(), st: structuredClone(st) }, ...all.filter(d => d.name !== name || d.hill !== HILL.name)]);
+  showDesigns(); said(!ok ? 'This browser did not let the page save. Use Copy this plan instead.' : old ? `${name} updated.` : `${name} saved.`);
+}
+// Opens a saved or pasted design, on its own hill.
+async function openDesign(plan, name, hill) {
+  const place = plan?.place, known = place === 'own' ? mine && (!hill || mine.name === hill) : HILLS.some(h => h.place === place);
+  if (!known) { said(place === 'own' ? `Open the terrain file${hill ? ` for ${hill}` : ''} first, under Choose the hill.` : 'This is not a plan from this page.'); return false; }
+  if (place === HILL.place) { const next = upgrade({ st: structuredClone(plan) }); if (!next) { said('This plan is incomplete.'); return false; } remember(); delete next.fresh; st = next; drawing = 0; fillAsm(); refresh(); if (cv.clientWidth) { fitLine(); drawMap(); } else refit = true; }
+  else await changeHill(place, { st: structuredClone(plan) });
+  $('design-name').value = name ?? ''; said(`${name ?? 'Plan'} opened.`); return true;
+}
 // ---- Imported ground. It stays in this browser: in memory, and in IndexedDB for the next visit. ----
 const pc2 = v => v > 0.995 ? 'All' : `${Math.round(v * 100)}%`;
 function store(mode, f) {
@@ -780,7 +814,7 @@ function findLine(allowed) {
 const LOADED = {};
 async function changeHill(place, plan) {
   $('hill').disabled = true;
-  try { await openHill(place, plan); setLook({}); refresh(); fitLine(); drawMap(); showHill(); } catch (e) { console.error(e); $('hill').value = HILL.place; $('hill-msg').textContent = 'This hill could not be opened. Try again.'; }
+  try { await openHill(place, plan); setLook({}); refresh(); if (cv.clientWidth) { fitLine(); drawMap(); } else refit = true; showHill(); } catch (e) { console.error(e); $('hill').value = HILL.place; $('hill-msg').textContent = 'This hill could not be opened. Try again.'; }
   $('hill').disabled = false;
 }
 async function ownHill(file) {
@@ -839,7 +873,7 @@ function go(name, push = true) {
   $('ttl').textContent = STEPS[step][1]; $('sub').textContent = STEPS[step][2];
   document.querySelectorAll('[data-s]').forEach(e => { e.hidden = e.dataset.s !== step; });
   document.querySelectorAll('#nav button').forEach(b => b.dataset.g === step ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
-  picked = -1; stage(); keys();
+  picked = -1; stage(); keys(); $('saved').hidden = step !== 'map' && step !== 'jump'; if (refit && cv.clientWidth) { refit = false; fitLine(); }
   if (push && location.hash.slice(1) !== step) { try { history.pushState(null, '', '#' + step); } catch {} }
   if (shape) { paint(); keep(); }
 }
@@ -884,6 +918,12 @@ function setup() {
     const text = JSON.stringify(st, (k, v) => typeof v === 'number' ? +v.toPrecision(7) : v);
     try { await navigator.clipboard.writeText(text); $('plan').hidden = true; $('copied').textContent = 'Plan copied.'; }
     catch { $('plan').value = text; $('plan').hidden = false; $('plan').select(); $('copied').textContent = 'Copy the text below.'; }
+  };
+  $('design-save').onclick = saveDesign; $('design-name').onkeydown = e => { if (e.key === 'Enter') saveDesign(); }; showDesigns();
+  $('paste').onclick = async () => {
+    const box = $('paste-text'); if (box.hidden) { box.hidden = false; box.focus(); $('paste').textContent = 'Open the pasted plan'; return; }
+    let p = null; try { p = JSON.parse(box.value); } catch {}
+    if (await openDesign(p?.st ?? p)) { box.value = ''; box.hidden = true; $('paste').textContent = 'Paste a plan'; }
   };
   $('hill').onchange = e => changeHill(e.target.value); $('own-pick').onclick = () => $('own-file').click(); $('own-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ownHill(f); };
   $('ground-pick').onclick = () => $('ground-file').click(); $('ground-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) useGround(f); };
