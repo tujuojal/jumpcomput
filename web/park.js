@@ -115,28 +115,44 @@ const TEMPLATES = {
   fis: { name: 'FIS World Cup minimum', v: { inrun: 30, slope: 20, flat: 8, height: 2, angle: 25, straight: 0.5, table: 15, knuckle: 0, fall: 28, length: 20 }, open: ['straight', 'knuckle'], unsure: ['slope', 'flat'], text: 'The smallest dimensions FIS allows for World Cup big air. Each value is a separate minimum, not a finished design: with the usual rider settings, 30 m of in-run is too short to reach the landing, and 60–80 m works better.' },
   olympic: { name: 'Olympic big air 2026', v: { inrun: 75, slope: 39, flat: 8, height: 5, angle: 33, straight: 0.5, table: 18, knuckle: 0, fall: 38, length: 30 }, open: ['flat', 'angle', 'straight', 'knuckle', 'length'], text: 'Livigno, from the official results page.' },
   xgames: { name: 'X Games', v: { inrun: 75, slope: 30, flat: 8, height: 5, angle: 33.5, straight: 0.5, table: 20, knuckle: 0, fall: 35.5, length: 30 }, open: ['inrun', 'slope', 'flat', 'height', 'straight', 'knuckle'], text: 'The builder’s rules: 32–35° take-off, 34–37° landing that starts 17–23 m from the lip and stays even for at least 30 m. The middle of each range is used.' },
-  swissL: { name: 'Swiss park jump L4', v: { inrun: 60, slope: 18, flat: 8, height: 2.4, angle: 27.8, straight: 0.5, table: 10.3, knuckle: -0.1, fall: 34.5, length: 35 }, open: ['inrun', 'slope', 'flat', 'straight', 'length'], text: 'One of 19 jumps measured in Swiss snow parks. The two heights are read from the published profile. The study’s own model gives soft landings (up to 1.5 m) at 39–47 km/h.' },
-  swissXL: { name: 'Swiss XL park jump', v: { inrun: 75, slope: 20, flat: 8, height: 3.5, angle: 33.3, straight: 0.5, table: 15.4, knuckle: 0, fall: 34.5, length: 35 }, open: ['inrun', 'slope', 'flat', 'height', 'straight', 'knuckle', 'length'], text: 'The medians of the 13 XL jumps measured in Swiss snow parks. The study’s own model gives soft landings (up to 1.5 m) at 45–52 km/h, also medians.' },
+  swissM: { name: 'Swiss jump M2', v: { inrun: 35, slope: 15 }, open: ['inrun', 'slope'], trace: 'swissM', text: 'Traced from Figure A1 of the study [9], 59 m of it. The study’s own model gives landings up to 1 m at any speed below 38 km/h.' },
+  swissL: { name: 'Swiss jump L4', v: { inrun: 60, slope: 18 }, open: ['inrun', 'slope'], trace: 'swissL', text: 'Traced from Figure A3 of the study [9], 53 m of it. The study’s own model gives landings up to 1.5 m at 39–47 km/h.' },
+  swissXL: { name: 'Swiss XL jump', v: { inrun: 75, slope: 20 }, open: ['inrun', 'slope'], trace: 'swissXL', text: 'Traced from Figure 1 of the study [9], 53 m of it. The marked distances match none of the measured jumps exactly, so which one it is, and its speeds, are not known.' },
 };
+// Side profiles traced from the figures of the Swiss study: heights in mm every 0.25 m. Within 6 cm of the drawn line.
+const TRACED = {
+  swissM: [104,81,62,43,26,15,11,7,2,0,4,9,12,17,30,49,67,89,118,150,189,234,284,337,392,453,522,596,675,759,851,949,1054,1164,1281,1403,1526,1681,1752,1749,1706,1668,1638,1593,1536,1486,1445,1414,1394,1379,1368,1364,1367,1369,1367,1363,1356,1347,1334,1319,1301,1277,1246,1210,1167,1120,1066,1009,945,876,799,716,626,530,426,325,221,112,-5,-114,-228,-349,-475,-602,-729,-858,-989,-1120,-1250,-1379,-1507,-1634,-1759,-1883,-2005,-2126,-2245,-2363,-2482,-2601,-2719,-2837,-2955,-3074,-3191,-3307,-3421,-3533,-3643,-3752,-3859,-3964,-4069,-4172,-4274,-4374,-4473,-4571,-4668,-4764,-4858,-4950,-5041,-5130,-5218,-5304,-5389,-5472,-5552,-5631,-5709,-5786,-5861,-5937,-6014,-6090,-6164,-6236,-6304,-6368,-6425,-6478,-6528,-6578,-6629,-6681,-6736,-6792,-6848,-6904,-6957,-7008,-7055,-7100,-7144,-7188,-7231,-7274,-7317,-7359,-7402,-7450,-7501,-7551,-7600,-7646,-7692,-7740,-7791,-7842,-7890,-7935,-7979,-8023,-8069,-8115,-8159,-8199,-8237,-8277,-8320,-8367,-8417,-8469,-8520,-8568,-8615,-8661,-8705,-8748,-8786,-8820,-8855,-8893,-8936,-8980,-9024,-9067,-9109,-9150,-9193,-9237,-9285,-9333,-9380,-9423,-9468,-9517,-9568,-9618,-9662,-9702,-9737,-9770,-9801,-9830,-9859,-9888,-9920,-9952,-9983,-10015,-10050,-10087,-10127,-10173,-10223,-10268,-10308,-10344,-10376,-10406,-10438,-10472],
+  swissL: [296,263,233,204,177,151,126,105,85,65,48,31,14,2,0,0,0,0,0,2,13,31,50,68,93,117,144,175,209,245,283,327,373,418,464,519,584,654,725,796,872,954,1040,1136,1242,1355,1474,1599,1729,1857,1984,2112,2245,2375,2484,2607,2713,2779,2794,2775,2750,2720,2649,2546,2433,2324,2214,2102,1995,1903,1832,1770,1716,1673,1650,1654,1687,1730,1766,1797,1830,1869,1906,1941,1976,2012,2050,2093,2138,2182,2219,2250,2276,2299,2317,2329,2331,2322,2302,2272,2228,2167,2089,1992,1880,1754,1625,1501,1363,1207,1043,892,738,576,407,235,67,-97,-259,-420,-579,-737,-895,-1054,-1214,-1376,-1539,-1703,-1869,-2038,-2209,-2381,-2552,-2723,-2894,-3063,-3231,-3395,-3558,-3718,-3875,-4031,-4187,-4341,-4492,-4642,-4794,-4946,-5097,-5250,-5404,-5556,-5709,-5863,-6017,-6171,-6327,-6484,-6639,-6793,-6946,-7100,-7254,-7408,-7560,-7711,-7862,-8013,-8162,-8311,-8460,-8608,-8754,-8901,-9047,-9192,-9337,-9481,-9624,-9765,-9907,-10050,-10191,-10332,-10474,-10618,-10762,-10906,-11052,-11199,-11346,-11493,-11641,-11788,-11934,-12081,-12227,-12371,-12514,-12659,-12803,-12945,-13088,-13231,-13374,-13515,-13656,-13796,-13933,-14067,-14201],
+  swissXL: [28,54,86,114,140,175,219,268,320,375,433,497,568,643,720,801,886,975,1069,1167,1270,1377,1487,1602,1721,1847,1977,2110,2246,2387,2532,2683,2839,2998,3160,3327,3501,3508,3516,3564,3594,3615,3613,3579,3506,3402,3280,3150,3007,2851,2695,2560,2457,2383,2324,2264,2206,2164,2142,2137,2140,2140,2143,2155,2176,2203,2229,2255,2288,2333,2389,2452,2517,2581,2647,2714,2783,2850,2912,2969,3021,3077,3137,3193,3242,3289,3335,3387,3438,3477,3502,3517,3522,3517,3503,3480,3449,3409,3359,3302,3236,3161,3077,2983,2880,2774,2664,2552,2435,2310,2179,2048,1921,1793,1651,1503,1355,1213,1077,936,788,641,498,357,214,66,-84,-234,-384,-533,-680,-825,-969,-1113,-1256,-1400,-1545,-1691,-1837,-1982,-2126,-2271,-2417,-2562,-2708,-2852,-2997,-3140,-3284,-3429,-3575,-3721,-3865,-4009,-4152,-4295,-4439,-4583,-4727,-4869,-5010,-5151,-5290,-5428,-5566,-5703,-5840,-5978,-6117,-6255,-6394,-6532,-6671,-6808,-6945,-7083,-7220,-7358,-7494,-7629,-7763,-7897,-8028,-8158,-8287,-8415,-8540,-8662,-8782,-8899,-9011,-9119,-9223,-9326,-9429,-9532,-9633,-9732,-9830,-9928,-10026,-10123,-10222,-10323,-10424,-10524,-10622,-10721,-10823,-10927,-11031,-11132,-11231,-11327],
+};
+const MARKED = { swissM: 37, swissL: 54, swissXL: 36 }; // the lip marked in each figure, as a place in the list. M2 still climbs for 0.25 m after its mark, so there the lip is at the end of that.
 // Circular arc with radius (height − rise of the straight part) / (1 − cos angle) from the flat to the take-off angle.
 const radius = v => { const a = v.angle * Math.PI / 180; return (v.height - v.straight * Math.sin(a)) / (1 - Math.cos(a)); };
-function kicker(v) {
+function kicker(v, trace) {
   const q = [[0, 0]], rad = Math.PI / 180, STEP = 0.25, W = 10, K = 2.5; let a = 0; // half widths of the landing and the kicker: the FIS minimum
   const go = len => { const n = Math.ceil(len / STEP - 1e-9); for (let i = 0; i < n; i++) { const [x, z] = q.at(-1); q.push([x + Math.cos(a) * len / n, z + Math.sin(a) * len / n]); } };
   const turn = (to, R) => { const from = a, n = Math.max(1, Math.ceil(Math.abs(to - from) * R / STEP)), [x, z] = q.at(-1), s = to > from ? 1 : -1; for (let i = 1; i <= n; i++) { const b = from + (to - from) * i / n; q.push([x + s * R * (Math.sin(b) - Math.sin(from)), z + s * R * (Math.cos(from) - Math.cos(b))]); } a = to; };
-  go(2); turn(-v.slope * rad, 5); go(v.inrun); turn(0, 30); go(v.flat); const foot = q.length - 1, base = q[foot][1], R = radius(v); if (!(R > 1)) fail('The straight part is too long for this kicker height.');
+  const mesh = (foot, lip, base) => {
+    const p = [], t = [], ws = [-W, -K - 0.3, -K, 0, K, K + 0.3, W];
+    q.forEach(([x, z], i) => { ws.forEach((w, j) => { const beside = i > foot && i <= lip && Math.abs(w) > K; p.push(x, w, beside ? base : z); if (i && j) { const k = i * 7 + j; t.push(k - 8, k - 7, k, k - 8, k, k - 1); } }); });
+    return { p, t, l: [], lines: [], layers: [], unit: 1 };
+  };
+  go(2); turn(-v.slope * rad, 5); go(v.inrun);
+  if (trace) {
+    const z = TRACED[trace], n = z.length - 1, at = i => Math.atan((z[i + 4] - z[i]) / 1000); turn(at(0), 30); const [x0, z0] = q.at(-1);
+    for (let i = 1; i <= n; i++) q.push([x0 + i * STEP, z0 + (z[i] - z[0]) / 1000]); a = at(n - 4); go(5); turn(0, 40); go(30); return { ...mesh(0, 0, 0), lip: x0 + MARKED[trace] * STEP };
+  }
+  turn(0, 30); go(v.flat); const foot = q.length - 1, base = q[foot][1], R = radius(v); if (!(R > 1)) fail('The straight part is too long for this kicker height.');
   turn(v.angle * rad, R); go(v.straight); const lip = q.length - 1, [x0, z0] = q[lip], x1 = x0 + v.table, z1 = z0 + v.knuckle, T = Math.tan(v.fall * rad), r = Math.min(3, v.table / 2), deck = z0 - 0.5, up = (z1 - deck) / v.table;
   for (let x = 0.02; x < v.table + r / 2; x += STEP) { const m = x - v.table + r / 2; q.push([x0 + x, deck + up * x - (m > 0 ? (up + T) * m * m / (2 * r) : 0)]); } // the last r metres of the deck and the first of the landing are one curve
   q.push([x1 + r / 2, z1 - T * r / 2]); a = -v.fall * rad; go(v.length - r / 2 / Math.cos(a)); turn(0, 40); go(30);
-  const p = [], t = [], ws = [-W, -K - 0.3, -K, 0, K, K + 0.3, W];
-  q.forEach(([x, z], i) => { ws.forEach((w, j) => { const beside = i > foot && i <= lip && Math.abs(w) > K; p.push(x, w, beside ? base : z); if (i && j) { const k = i * 7 + j; t.push(k - 8, k - 7, k, k - 8, k, k - 1); } }); });
-  return { p, t, l: [], lines: [], layers: [], unit: 1 };
+  return mesh(foot, lip, base);
 }
-const template = (key, v) => load(kicker(v), TEMPLATES[key].name, { key, v });
+const template = (key, v) => load(kicker(v, TEMPLATES[key].trace), TEMPLATES[key].name, { key, v });
 function showTemplate() {
-  const t = S.template; $('pk-form').hidden = !t; $('pk-unit').parentNode.hidden = !!t; if (!t) return; const T = TEMPLATES[t.key], R = radius(t.v);
-  $('pk-form-text').textContent = `${T.text} The kicker is a circular arc of ${num(R, 0)} m radius, which is also assumed. Kicker 5 m and landing 20 m wide.`;
-  $('pk-fields').innerHTML = Object.entries(FIELD).map(([k, [name, unit, a, b]]) => `<label>${name}, ${unit}<input type="number" step="any" min="${a}" max="${b}" data-f="${k}" value="${+t.v[k].toFixed(2)}"><small>${t.v[k] !== T.v[k] ? 'changed by you' : T.open.includes(k) ? 'assumed' : T.unsure?.includes(k) ? 'not confirmed' : 'published'}</small></label>`).join('');
+  const t = S.template; $('pk-form').hidden = !t; $('pk-unit').parentNode.hidden = !!t; if (!t) return; const T = TEMPLATES[t.key];
+  $('pk-form-text').textContent = T.text + (T.trace ? ' The in-run, the run-out after the traced part and the 20 m width are assumed.' : ` The kicker is a circular arc of ${num(radius(t.v), 0)} m radius, which is also assumed. Kicker 5 m and landing 20 m wide.`);
+  $('pk-fields').innerHTML = Object.entries(FIELD).filter(([k]) => k in T.v).map(([k, [name, unit, a, b]]) => `<label>${name}, ${unit}<input type="number" step="any" min="${a}" max="${b}" data-f="${k}" value="${+t.v[k].toFixed(2)}"><small>${t.v[k] !== T.v[k] ? 'changed by you' : T.open.includes(k) ? 'assumed' : T.unsure?.includes(k) ? 'not confirmed' : 'published'}</small></label>`).join('');
 }
 
 // ---- The surface ----
@@ -211,7 +227,8 @@ function findLips() {
     const up = grade(s - 1, s), b = bend(s), before = out.at(-1), ok = b > 12 && up - grade(s - 8, s - 6) > 6 && up > grade(Math.max(0, s - 20), Math.min(prof.len, s + 20)) + 6 && !(before && s - before < 30 && up < 0.5 * grade(before - 1, before));
     if (ok && (!best || b > best[1])) best = [s, b]; else if (best && s - best[0] > 2.5) { out.push(sharp(best[0])); best = null; }
   }
-  if (best) out.push(sharp(best[0])); return out;
+  if (best) out.push(sharp(best[0]));
+  return raw.lip === undefined ? out : out.map(s => { const [x, , ux] = where(s), d = (raw.lip - x) / ux; return Math.abs(d) < 1.5 ? Math.round((s + d) / H) * H : s; }); // a traced figure marks its own lip
 }
 function sharp(s0) { let best = s0, b = -99; for (let s = s0 - 1; s <= s0 + 1; s += H) { const v = grade(s - 0.3, s) - grade(s, s + 0.3); if (v > b + 0.01) { b = v; best = s; } } return Math.round(best / H) * H; }
 // Knuckle: the first clear downward bend after the lip. Landing end: where the slope has eased by 8 degrees from its steepest.
@@ -397,7 +414,7 @@ function setup() {
 window.openPark = async a => {
   if (api) { if (S && D) { findJumps(); send(); show(); } return; }
   api = a; setup(); let kept = null; try { kept = JSON.parse(localStorage.getItem('jumppark1')); } catch {}
-  if (!kept) return; const file = TEMPLATES[kept.template?.key] ? { got: kicker(kept.template.v), name: kept.name } : kept.name === 'Example park' ? { got: example(), name: kept.name } : (await api.store('readonly', s => s.get('park')))?.value;
+  if (!kept) return; const file = TEMPLATES[kept.template?.key] ? { got: kicker(kept.template.v, TEMPLATES[kept.template.key].trace), name: kept.name } : kept.name === 'Example park' ? { got: example(), name: kept.name } : (await api.store('readonly', s => s.get('park')))?.value;
   if (file?.name === kept.name && !S) { raw = file.got; S = { vary: 3 / 3.6, ...kept }; update(); }
 };
 }
