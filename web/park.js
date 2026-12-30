@@ -109,6 +109,34 @@ function example() {
   return { p, t, l: [], lines: [], layers: [], unit: 1, name: 'Example park' };
 }
 
+// ---- Templates of competition kickers, drawn from a few dimensions. `open` lists the ones that are not published: those are assumptions. `unsure`: no source checked. ----
+const FIELD = { inrun: ['In-run length', 'm', 5, 150], slope: ['In-run angle', '°', 10, 45], flat: ['Flat before the kicker', 'm', 0, 30], height: ['Kicker height', 'm', 0.5, 10], angle: ['Take-off angle', '°', 5, 45], straight: ['Straight part before the lip', 'm', 0, 6], table: ['Lip to knuckle', 'm', 3, 40], knuckle: ['Knuckle above the lip', 'm', -5, 3], fall: ['Landing angle', '°', 10, 45], length: ['Landing length', 'm', 5, 60] };
+const TEMPLATES = {
+  fis: { name: 'FIS World Cup minimum', v: { inrun: 30, slope: 20, flat: 8, height: 2, angle: 25, straight: 0.5, table: 15, knuckle: 0, fall: 28, length: 20 }, open: ['straight', 'knuckle'], unsure: ['slope', 'flat'], text: 'The smallest dimensions FIS allows for World Cup big air. Each value is a separate minimum, not a finished design: with the usual rider settings, 30 m of in-run is too short to reach the landing, and 60–80 m works better.' },
+  olympic: { name: 'Olympic big air 2026', v: { inrun: 75, slope: 39, flat: 8, height: 5, angle: 33, straight: 0.5, table: 18, knuckle: 0, fall: 38, length: 30 }, open: ['flat', 'angle', 'straight', 'knuckle', 'length'], text: 'Livigno, from the official results page.' },
+  xgames: { name: 'X Games', v: { inrun: 75, slope: 30, flat: 8, height: 5, angle: 33.5, straight: 0.5, table: 20, knuckle: 0, fall: 35.5, length: 30 }, open: ['inrun', 'slope', 'flat', 'height', 'straight', 'knuckle'], text: 'The builder’s rules: 32–35° take-off, 34–37° landing that starts 17–23 m from the lip and stays even for at least 30 m. The middle of each range is used.' },
+};
+// Circular arc with radius (height − rise of the straight part) / (1 − cos angle) from the flat to the take-off angle.
+const radius = v => { const a = v.angle * Math.PI / 180; return (v.height - v.straight * Math.sin(a)) / (1 - Math.cos(a)); };
+function kicker(v) {
+  const q = [[0, 0]], rad = Math.PI / 180, STEP = 0.25, W = 10, K = 2.5; let a = 0; // half widths of the landing and the kicker: the FIS minimum
+  const go = len => { const n = Math.ceil(len / STEP - 1e-9); for (let i = 0; i < n; i++) { const [x, z] = q.at(-1); q.push([x + Math.cos(a) * len / n, z + Math.sin(a) * len / n]); } };
+  const turn = (to, R) => { const from = a, n = Math.max(1, Math.ceil(Math.abs(to - from) * R / STEP)), [x, z] = q.at(-1), s = to > from ? 1 : -1; for (let i = 1; i <= n; i++) { const b = from + (to - from) * i / n; q.push([x + s * R * (Math.sin(b) - Math.sin(from)), z + s * R * (Math.cos(from) - Math.cos(b))]); } a = to; };
+  go(2); turn(-v.slope * rad, 5); go(v.inrun); turn(0, 30); go(v.flat); const foot = q.length - 1, base = q[foot][1], R = radius(v); if (!(R > 1)) fail('The straight part is too long for this kicker height.');
+  turn(v.angle * rad, R); go(v.straight); const lip = q.length - 1, [x0, z0] = q[lip], x1 = x0 + v.table, z1 = z0 + v.knuckle, T = Math.tan(v.fall * rad), r = Math.min(3, v.table / 2), deck = z0 - 0.5, up = (z1 - deck) / v.table;
+  for (let x = 0.02; x < v.table + r / 2; x += STEP) { const m = x - v.table + r / 2; q.push([x0 + x, deck + up * x - (m > 0 ? (up + T) * m * m / (2 * r) : 0)]); } // the last r metres of the deck and the first of the landing are one curve
+  q.push([x1 + r / 2, z1 - T * r / 2]); a = -v.fall * rad; go(v.length - r / 2 / Math.cos(a)); turn(0, 40); go(30);
+  const p = [], t = [], ws = [-W, -K - 0.3, -K, 0, K, K + 0.3, W];
+  q.forEach(([x, z], i) => { ws.forEach((w, j) => { const beside = i > foot && i <= lip && Math.abs(w) > K; p.push(x, w, beside ? base : z); if (i && j) { const k = i * 7 + j; t.push(k - 8, k - 7, k, k - 8, k, k - 1); } }); });
+  return { p, t, l: [], lines: [], layers: [], unit: 1 };
+}
+const template = (key, v) => load(kicker(v), TEMPLATES[key].name, { key, v });
+function showTemplate() {
+  const t = S.template; $('pk-form').hidden = !t; $('pk-unit').parentNode.hidden = !!t; if (!t) return; const T = TEMPLATES[t.key], R = radius(t.v);
+  $('pk-form-text').textContent = `${T.text} The kicker is a circular arc of ${num(R, 0)} m radius, which is also assumed. Kicker 5 m and landing 20 m wide.`;
+  $('pk-fields').innerHTML = Object.entries(FIELD).map(([k, [name, unit, a, b]]) => `<label>${name}, ${unit}<input type="number" step="any" min="${a}" max="${b}" data-f="${k}" value="${+t.v[k].toFixed(2)}"><small>${t.v[k] !== T.v[k] ? 'changed by you' : T.open.includes(k) ? 'assumed' : T.unsure?.includes(k) ? 'not confirmed' : 'published'}</small></label>`).join('');
+}
+
 // ---- The surface ----
 let api, raw = null, D = null, S = null, view = null, jumps = [], sel = 0, riders = [], busy = false, seed = 1;
 // Settings kept between visits: S = { name, scale, layer, line, edits, sel }.
@@ -298,6 +326,7 @@ function draw() {
   if (!D || $('park').hidden) return; drawMap(); drawProfile($('pk-all'), 0, prof.len, false); const j = jumps[sel]; $('pk-jump').hidden = !j; if (j) drawProfile($('pk-side'), Math.max(0, j.lip - 16), Math.min(prof.len, j.lip + j.end + 8), true);
 }
 function show() {
+  showTemplate();
   $('pk-work').hidden = false; $('pk-plan').hidden = !!D.side; const st = api.st();
   $('pk-info').innerHTML = `<li><b></b>${D.side ? `, a side profile ${num(D.len, 0)} m long` : `, ${D.n.toLocaleString('en')} faces, ${num(D.w, 0)} × ${num(D.h, 0)} m seen from above`}, ${num(D.drop, 0)} m from top to bottom</li><li>${jumps.length ? `${jumps.length} takeoff${jumps.length > 1 ? 's' : ''} found on this line` : 'No takeoffs found on this line. Drag the line over the takeoffs, check the units, or add one by hand.'}</li>` + (prof.holes > 0.5 ? `<li class="warn">The line is off the surface for ${num(prof.holes)} m.</li>` : ''); $('pk-info').querySelector('b').textContent = S.name;
   $('pk-unit').value = String(S.scale); if ($('pk-unit').selectedIndex < 0) $('pk-unit').value = '1';
@@ -319,13 +348,14 @@ function update(from = 0) {
   try { if (from < 1) { build(); if (!D.side && !S.line) S.line = centre(); view = null; } if (from < 2) readProfile(); findJumps(); send(); say(''); show(); keep(); return true; }
   catch (e) { if (!e.plain) console.error(e); say(e.plain ? e.message : 'The design could not be used.'); if (from < 1) $('pk-work').hidden = true; return false; }
 }
-async function load(got, name) {
+async function load(got, name, template = null) {
+  const keptCheck = template && S?.template?.key === template.key ? S.edits?.[0]?.check : null;
   let lo = [1 / 0, 1 / 0], hi = [-1 / 0, -1 / 0]; const see = (x, y) => { lo = [Math.min(lo[0], x), Math.min(lo[1], y)]; hi = [Math.max(hi[0], x), Math.max(hi[1], y)]; };
   if (got.t.length) for (let i = 0; i < got.p.length; i += 3) see(got.p[i], got.p[i + 1]); else for (const l of got.lines) for (const q of l) see(q[0], q[1]);
   const size = Math.max(hi[0] - lo[0], hi[1] - lo[1]), scale = [got.unit, 1, 0.001, 0.01, 0.3048].find(u => u && size * u > 15 && size * u < 5000) ?? (got.unit || 1); // CAD files often name the wrong unit
-  raw = got; S = { name, scale, layer: -1, line: null, edits: null, vary: 3 / 3.6 }; sel = 0; const ok = update();
+  raw = got; S = { name, scale, layer: -1, line: null, edits: keptCheck ? { 0: { check: keptCheck } } : null, vary: S?.vary ?? 3 / 3.6, template }; sel = 0; const ok = update();
   if (ok && got.unit && scale !== got.unit) say('The unit named in the file gives an unlikely size, so another one is used. Check it below.');
-  if (ok && name !== 'Example park') await api.store('readwrite', s => s.put({ got, name }, 'park'));
+  if (ok && name !== 'Example park' && !template) await api.store('readwrite', s => s.put({ got, name }, 'park'));
 }
 async function open(file) {
   if (busy) return; busy = true; $('pk-open').disabled = true;
@@ -335,6 +365,8 @@ async function open(file) {
 }
 function setup() {
   $('pk-open').onclick = () => $('pk-file').click(); $('pk-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) open(f); }; $('pk-example').onclick = () => load(example(), 'Example park');
+  $('pk-templates').onclick = e => { const k = e.target.dataset.t; if (k) template(k, { ...TEMPLATES[k].v }); };
+  $('pk-fields').onchange = e => { const k = e.target.dataset.f, v = parseFloat(e.target.value), t = S.template; if (!Number.isFinite(v)) { showTemplate(); return; } try { template(t.key, { ...t.v, [k]: clamp(v, FIELD[k][2], FIELD[k][3]) }); } catch (x) { say(x.message); showTemplate(); } };
   $('pk-unit').onchange = e => { S.scale = +e.target.value; S.line = S.edits = null; update(); }; $('pk-layer').onchange = e => { S.layer = +e.target.value; S.line = S.edits = null; update(); };
   $('pk-centre').onclick = () => { S.line = centre(); S.edits = null; update(1); }; $('pk-again').onclick = () => { seed++; update(2); };
   const choose = e => { const b = e.target.closest('[data-j]'); if (b) { sel = +b.dataset.j; show(); } }; $('pk-table').onclick = choose; $('pk-all').onclick = choose;
@@ -363,7 +395,7 @@ function setup() {
 window.openPark = async a => {
   if (api) { if (S && D) { findJumps(); send(); show(); } return; }
   api = a; setup(); let kept = null; try { kept = JSON.parse(localStorage.getItem('jumppark1')); } catch {}
-  if (!kept) return; const file = kept.name === 'Example park' ? { got: example(), name: kept.name } : (await api.store('readonly', s => s.get('park')))?.value;
+  if (!kept) return; const file = TEMPLATES[kept.template?.key] ? { got: kicker(kept.template.v), name: kept.name } : kept.name === 'Example park' ? { got: example(), name: kept.name } : (await api.store('readonly', s => s.get('park')))?.value;
   if (file?.name === kept.name && !S) { raw = file.got; S = { vary: 3 / 3.6, ...kept }; update(); }
 };
 }
