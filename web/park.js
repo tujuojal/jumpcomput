@@ -97,24 +97,28 @@ function longest(lines) {
   }
   return best;
 }
-// A made-up park, so that the page can be tried without a file: four jumps of different sizes on a bending 11 degree slope.
+// A made-up park, so that the page can be tried without a file: four jumps on a bending 11 degree slope.
+// Takeoff angle, distance to the knuckle and steepest landing are those of the Swiss study: the medians of the M jumps, L4, the medians of the L and of the XL jumps.
 function example() {
-  const jumps = [[62, 8, 14, 1.9], [130, 11, 17, 2.5], [205, 14, 19, 3], [290, 16, 20, 3.4]], p = [], t = [], W = 9, rows = [], tan = d => Math.tan(d * Math.PI / 180); // lip, table, angle, height
-  for (let s = 0; s <= 360; s += 0.5) rows.push(s); for (const [lip, table] of jumps) rows.push(lip + 0.02, lip + table); rows.sort((a, b) => a - b);
-  const hill = s => s < 20 ? -tan(22) * s : -tan(22) * 20 - tan(11) * (s - 20);
-  const top = s => { let z = hill(s); for (const [lip, table, a, h] of jumps) {
-    const k = lip + table, L = 2 * h / (tan(a) + tan(11)), up = s - lip + L, lipZ = hill(lip) + h, kn = lipZ - 0.1;
-    if (up > 0 && s <= lip) z = Math.max(z, hill(s) + h * (up / L) ** 2); else if (s > lip && s <= k) z = Math.max(z, lipZ - 0.4 + (kn - lipZ + 0.4) * (s - lip) / table); else if (s > k) z = Math.max(z, kn - tan(14) * (s - k) - (tan(29) - tan(14)) * (s - k < 5 ? (s - k) ** 2 / 10 : s - k - 2.5)); } return z; };
-  rows.forEach((s, i) => { const x = s - s * s * 0.0004, y = -s * s * 0.0009, d = Math.atan2(-s * 0.0018, 1 - s * 0.0008); for (let j = 0; j <= 6; j++) { const w = (j - 3) / 3 * W; p.push(x - Math.sin(d) * w, y + Math.cos(d) * w, top(s) - Math.max(0, Math.abs(w) - 6) * 0.4); if (i && j) { const a = i * 7 + j; t.push(a - 8, a - 7, a, a - 8, a, a - 1); } } });
+  const jumps = [[62, 7, 31, 12.5, 29], [135, 10.3, 27.8, 19, 34.5], [215, 12, 30, 19, 32], [325, 15.4, 33.3, 22, 34.5]], p = [], t = [], W = 9, rows = [], tan = d => Math.tan(d * Math.PI / 180); // lip, table, angle, radius of the takeoff curve, steepest landing
+  for (let s = 0; s <= 410; s += 0.5) rows.push(s); for (const [lip, table] of jumps) rows.push(lip + 0.02, lip + table); rows.sort((a, b) => a - b);
+  const over = (s, a, b) => s < a ? 0 : s < b ? (s - a) ** 2 / (2 * (b - a)) : s - (a + b) / 2; // integral of a slope that grows from 0 at a to 1 at b
+  const hill = s => (s < 20 ? -tan(22) * s : -tan(22) * 20 - tan(11) * (s - 20)) - (tan(22) - tan(11)) * (over(s, 255, 265) - over(s, 292, 307)); // the run-in to the last jump is steeper
+  const top = s => { let z = hill(s); for (const [lip, table, a, R, fall] of jumps) {
+    const A = a * Math.PI / 180, B = 11 * Math.PI / 180, k = lip + table, L = R * (Math.sin(A) + Math.sin(B)), up = s - lip + L, lipZ = hill(lip - L) + R * (Math.cos(B) - Math.cos(A)), kn = lipZ - 0.1; // the takeoff is an arc that leaves the slope smoothly
+    if (up > 0 && s <= lip) z = hill(lip - L) + R * (Math.cos(B) - Math.sqrt(1 - (up / R - Math.sin(B)) ** 2)); else if (s > lip && s <= k) z = Math.max(z, lipZ - 0.4 + (kn - lipZ + 0.4) * (s - lip) / table);
+    else if (s > k) { const y = kn - tan(12) * (s - k) - (tan(fall) - tan(12)) * (s - k < 5 ? (s - k) ** 2 / 10 : s - k - 2.5); z = Math.max(z, y) + Math.max(0, 1.5 - Math.abs(z - y)) ** 2 / 6; } } return z; }; // rounded where the landing meets the slope
+  rows.forEach((s, i) => { const c = 0.0022, d = -c * s, x = Math.sin(c * s) / c, y = (Math.cos(c * s) - 1) / c; // along a circle, so that lengths stay true
+     for (let j = 0; j <= 6; j++) { const w = (j - 3) / 3 * W; p.push(x - Math.sin(d) * w, y + Math.cos(d) * w, top(s) - Math.max(0, Math.abs(w) - 6) * 0.4); if (i && j) { const a = i * 7 + j; t.push(a - 8, a - 7, a, a - 8, a, a - 1); } } });
   return { p, t, l: [], lines: [], layers: [], unit: 1, name: 'Example park' };
 }
 
 // ---- Templates of competition kickers, drawn from a few dimensions. `open` lists the ones that are not published: those are assumptions. `unsure`: no source checked. ----
-const FIELD = { inrun: ['In-run length', 'm', 5, 150], slope: ['In-run angle', '°', 10, 45], flat: ['Flat before the kicker', 'm', 0, 30], height: ['Kicker height', 'm', 0.5, 10], angle: ['Take-off angle', '°', 5, 45], straight: ['Straight part before the lip', 'm', 0, 6], table: ['Lip to knuckle', 'm', 3, 40], knuckle: ['Knuckle above the lip', 'm', -5, 3], fall: ['Landing angle', '°', 10, 45], length: ['Landing length', 'm', 5, 60] };
+const FIELD = { inrun: ['In-run length', 'm', 5, 150], slope: ['In-run angle', '°', 10, 45], flat: ['Flat before the kicker', 'm', 0, 30], height: ['Lip above the lowest point of the in-run', 'm', 0.5, 10], angle: ['Take-off angle', '°', 5, 45], straight: ['Straight part before the lip', 'm', 0, 6], table: ['Lip to knuckle', 'm', 3, 40], knuckle: ['Knuckle above the lip', 'm', -5, 3], fall: ['Landing angle', '°', 10, 45], length: ['Landing length', 'm', 5, 60] };
 const TEMPLATES = {
   fis: { name: 'FIS World Cup minimum', v: { inrun: 30, slope: 20, flat: 8, height: 2, angle: 25, straight: 0.5, table: 15, knuckle: 0, fall: 28, length: 20 }, open: ['straight', 'knuckle'], unsure: ['slope', 'flat'], text: 'The smallest dimensions FIS allows for World Cup big air. Each value is a separate minimum, not a finished design: with the usual rider settings, 30 m of in-run is too short to reach the landing, and 60–80 m works better.' },
-  olympic: { name: 'Olympic big air 2026', v: { inrun: 75, slope: 39, flat: 8, height: 5, angle: 33, straight: 0.5, table: 18, knuckle: 0, fall: 38, length: 30 }, open: ['flat', 'angle', 'straight', 'knuckle', 'length'], text: 'Livigno, from the official results page.' },
-  xgames: { name: 'X Games', v: { inrun: 75, slope: 30, flat: 8, height: 5, angle: 33.5, straight: 0.5, table: 20, knuckle: 0, fall: 35.5, length: 30 }, open: ['inrun', 'slope', 'flat', 'height', 'straight', 'knuckle'], text: 'The builder’s rules: 32–35° take-off, 34–37° landing that starts 17–23 m from the lip and stays even for at least 30 m. The middle of each range is used.' },
+  olympic: { name: 'Olympic big air 2026', v: { inrun: 75, slope: 39, flat: 8, height: 5, angle: 33, straight: 0.5, table: 18, knuckle: 0, fall: 38, length: 30 }, open: ['flat', 'angle', 'straight', 'knuckle', 'length'], text: 'Livigno, from Olympedia’s page of the men’s final.' },
+  xgames: { name: 'X Games', v: { inrun: 75, slope: 30, flat: 8, height: 5, angle: 33.5, straight: 0.5, table: 20, knuckle: 0, fall: 35.5, length: 30 }, open: ['inrun', 'slope', 'flat', 'height', 'straight', 'knuckle'], text: 'The builder’s rules, as reported in the press: 32–35° take-off, 34–37° landing that starts 17–23 m from the lip and stays even for at least 30 m. The middle of each range is used.' },
   swissM: { name: 'Swiss jump M2', v: { inrun: 35, slope: 15 }, open: ['inrun', 'slope'], trace: 'swissM', text: 'Traced from Figure A1 of the study [9], 59 m of it. The study’s own model gives landings up to 1 m at any speed below 38 km/h.' },
   swissL: { name: 'Swiss jump L4', v: { inrun: 60, slope: 18 }, open: ['inrun', 'slope'], trace: 'swissL', text: 'Traced from Figure A3 of the study [9], 53 m of it. The study’s own model gives landings up to 1.5 m at 39–47 km/h.' },
   swissXL: { name: 'Swiss XL jump', v: { inrun: 75, slope: 20 }, open: ['inrun', 'slope'], trace: 'swissXL', text: 'Traced from Figure 1 of the study [9], 53 m of it. The marked distances match none of the measured jumps exactly, so which one it is, and its speeds, are not known.' },
