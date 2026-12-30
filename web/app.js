@@ -869,7 +869,7 @@ function about(open, park = false) {
   $('a-values').innerHTML = rows.map(([n, sym, k, u, m, d], i) => `<tr><td>${n}</td><td><i>${sym}</i></td><td>${f(m * k)}${u}</td><td>${f(d * k)}${u}</td><td>${i ? 'Assumed' : m >= .023 && m <= .14 ? 'Assumed, mean within measured range [1]' : 'Outside measured range [1]'}</td></tr>`).join('');
 }
 function go(name, push = true) {
-  about(name === 'about', name === 'park');
+  about(name === 'about', name === 'park'); $(name === 'park' ? 'pk-asm-home' : 'asm-home').append($('asm')); // one set of rider settings, shown where it is needed
   if (name === 'about' || name === 'park') {
     if (push && location.hash !== '#' + name) { try { history.pushState(null, '', '#' + name); } catch {} } scrollTo(0, 0);
     if (name === 'park' && sim) openPark({ sim: () => sim, st: () => st, launch, store, limit: v => { set('limit', v); refresh(); } });
@@ -887,7 +887,7 @@ function setup() {
   START = { ...BLANK, a: [450, 500], b: [550, 500] }; st = structuredClone(START);
   $('nav').innerHTML = Object.entries(STEPS).map(([k, v]) => `<button data-g="${k}">${v[0]}</button>`).join('');
   $('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.g); };
-  $('b-about').onclick = () => go('about'); $('b-park').onclick = $('to-park').onclick = () => go('park'); $('pk-riders').onclick = () => go('ride'); $('f-about').onclick = e => { e.preventDefault(); go('about'); };
+  $('b-about').onclick = () => go('about'); $('b-park').onclick = $('to-park').onclick = () => go('park'); $('pk-riders').onclick = () => $('pk-asm').scrollIntoView({ behavior: 'smooth' }); $('f-about').onclick = e => { e.preventDefault(); go('about'); };
   document.querySelectorAll('.toc a').forEach(a => { a.onclick = e => { e.preventDefault(); $(a.dataset.to).scrollIntoView(); }; }); // keeps the page's address
   $('c-snow').innerHTML = ctl('snow'); $('c-smooth').innerHTML = ctl('smooth'); $('c-kick').innerHTML = ['height', 'angle', 'straight', 'kick'].map(k => ctl(k)).join(''); $('c-deck').innerHTML = ['table', 'knuckle', 'round', 'step', 'back'].map(k => ctl(k)).join(''); $('c-land').innerHTML = `<div data-land="straight">${ctl('land') + ctl('length')}</div><div data-land="even">${ctl('efh') + ctl('length', '-e') + ctl('steep', '-l')}</div>` + ctl('runout') + ctl('width');
   for (const k of ['straight', 'even']) $('l-' + k).onclick = () => { if (st.landing === k) return; remember(); st.landing = k; if (even(st)) st.knuckle = knuckleFor(st, st.length); refresh(); };
@@ -904,7 +904,7 @@ function setup() {
   });
   $('asm').innerHTML = '<span></span><small>Typical</small><small>Varies by ±</small>' + FACTORS.map((f, i) => `<label for="m${i}">${f[0]}<small>${f[1]}</small></label><input id="m${i}" type="number" step="any" data-a="mean" data-i="${i}"><input id="d${i}" type="number" step="any" min="0" data-a="sd" data-i="${i}" aria-label="${f[0]}, variation">`).join('');
   $('asm').innerHTML += LATERAL.map((f, i) => `<label for="m${i + 5}">${f[0]}<small>${f[1]}</small></label><input id="m${i + 5}" type="number" step="any" data-a="drift" data-i="${i}"><input id="d${i + 5}" type="number" step="any" min="0" data-a="spread" data-i="${i}" aria-label="${f[0]}, variation">`).join('');
-  document.querySelectorAll('#asm input').forEach(i => { i.onchange = () => { const v = parseFloat(i.value), k = +i.dataset.i; if (!Number.isFinite(v)) { fillAsm(); return; } remember(); st[i.dataset.a][k] = (i.dataset.a === 'sd' || i.dataset.a === 'spread' || i.dataset.a === 'mean' && k < 4 ? Math.max(0, v) : v) / (k === 3 ? 100 : 1); fillAsm(); refresh(); }; });
+  document.querySelectorAll('#asm input').forEach(i => { i.onchange = () => { const v = parseFloat(i.value), k = +i.dataset.i; if (!Number.isFinite(v)) { fillAsm(); return; } remember(); st[i.dataset.a][k] = (i.dataset.a === 'sd' || i.dataset.a === 'spread' || i.dataset.a === 'mean' && k < 4 ? Math.max(0, v) : v) / (k === 3 ? 100 : 1); fillAsm(); refresh(); if (!$('park').hidden) openPark(); }; });
   $('draw').onclick = () => { drawing = 1; tip('Tap where riders start, high on the hill.'); drawMap(); };
   $('whole').onclick = () => { const x = (st.a[0] + st.b[0]) / 2, y = (st.a[1] + st.b[1]) / 2, r = SIZE / 2; fitTo(x - r, y - r, x + r, y + r); view.k = Math.max(cv.clientWidth, cv.clientHeight) / SIZE; view.x = cv.clientWidth / 2 - x * view.k; view.y = cv.clientHeight / 2 - y * view.k; drawMap(); };
   $('sample').onclick = () => { remember(); drawing = 0; st = structuredClone(START); fillAsm(); refresh(); fitLine(); drawMap(); };
