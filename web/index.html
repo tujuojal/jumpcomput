@@ -87,7 +87,7 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 <h2>Test a finished design</h2>
 <p class="note" style="max-width:70ch">Open the surface of a whole park or a single jump. The planner finds the takeoffs along a line and sends 3,000 riders through all of them, using the shape exactly as drawn.</p>
 <div class="row" style="margin-top:12px"><button class="btn go" id="pk-open">Open a design file</button><button class="btn" id="pk-example">Example park</button></div>
-<div class="row" id="pk-templates" style="margin-top:12px"><b>Templates</b><button class="btn" data-t="fis">FIS World Cup minimum</button><button class="btn" data-t="olympic">Olympic big air 2026</button><button class="btn" data-t="xgames">X Games</button></div><input type="file" id="pk-file" hidden>
+<div class="row" id="pk-templates" style="margin-top:12px"><b>Templates</b><button class="btn" data-t="fis">FIS World Cup minimum</button><button class="btn" data-t="olympic">Olympic big air 2026</button><button class="btn" data-t="xgames">X Games</button><button class="btn" data-t="swissL">Swiss park jump L4</button><button class="btn" data-t="swissXL">Swiss XL park jump</button></div><input type="file" id="pk-file" hidden>
 <p class="note" id="pk-msg" role="status"></p>
 <p class="note" style="max-width:70ch">Reads DXF (3D faces, meshes, or lines that draw a side profile) and LandXML surfaces. Save a DWG as DXF first. The file is read in this browser and is not sent anywhere.</p>
 <div id="pk-work" hidden>
@@ -112,7 +112,7 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 </div></article>
 <article class="in about" id="about" hidden>
 <h2>About the planner</h2>
-<p>The planner takes a line on the real hill, builds a jump on it, and computes the in-run, the flight and the landing for 5,000 riders with varying inputs. This page lists the equations, the numerical methods and the assumptions. The model has not been compared with measured jumps.</p>
+<p>The planner takes a line on the real hill, builds a jump on it, and computes the in-run, the flight and the landing for 5,000 riders with varying inputs. This page lists the equations, the numerical methods and the assumptions. The model has not been compared with measured flights. For two shapes based on measured Swiss park jumps, its safe speeds are within 2 km/h of those from the study’s own model [9].</p>
 <nav class="toc" aria-label="On this page"><a href="#a-in" data-to="a-in">Inputs</a><a href="#a-ph" data-to="a-ph">Physics</a><a href="#a-ge" data-to="a-ge">Jump shape and snow</a><a href="#a-nu" data-to="a-nu">Numerics</a><a href="#a-re" data-to="a-re">How results are defined</a><a href="#a-no" data-to="a-no">Not in the model</a><a href="#a-so" data-to="a-so">Data and sources</a></nav>
 
 <h3 id="a-in">Rider inputs</h3>
@@ -192,7 +192,7 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 <li><b>Flight:</b> straight on from the lip, also where your line bends.</li>
 <li><b>Between jumps:</b> riders keep the speed component along the snow at touchdown, with the same friction, drag and wind and a new pop. Landing on the deck does not stop them.</li>
 <li><b>Speed checks:</b> each jump has a point where riders above a chosen speed brake to it, with a normally distributed error of ±3 km/h (one standard deviation, assumed). Slower riders, and riders who land past the point, do not brake. The braking happens at the point itself, so check that there is room for it. By default the point is 30 m before the lip, or just after the landing before it, and the speed brings the typical rider to the lip in the middle of the safe speeds.</li>
-<li><b>Templates:</b> side profiles drawn from a few dimensions, with a circular kicker, a deck that starts 0.5 m below the lip, a 3 m rounding at the knuckle, and circular transitions with 30 m (in-run) and 40 m (run-out) radius. The curve of real competition kickers is not published. Sources: FIS precisions [5] and NBC [6] for the FIS minimums, the official results page [7] for the Olympic kicker, and an interview with the builder [8] for X Games. The FIS and X Games values were read from search excerpts of those pages, not from the full documents.</li>
+<li><b>Templates:</b> side profiles drawn from a few dimensions, with a circular kicker, a deck that starts 0.5 m below the lip, a 3 m rounding at the knuckle, and circular transitions with 30 m (in-run) and 40 m (run-out) radius. The curve of real competition kickers is not published. Sources: FIS precisions [5] and NBC [6] for the FIS minimums, the official results page [7] for the Olympic kicker, an interview with the builder [8] for X Games, and the supplementary material of a study [9] for the Swiss jumps. The FIS and X Games values were read from search excerpts of those pages, not from the full documents.</li>
 <li><b>Load in the takeoff:</b> the curvature is averaged over 2 m, because a surface made of flat faces has sharp edges.</li></ul>
 
 <h3 id="a-no">Not in the model</h3>
@@ -213,7 +213,8 @@ svg text{font-family:Barlow,system-ui,sans-serif}
 <li>FIS. <a href="https://assets.fis-ski.com/image/upload/fis-prod/assets/Precisions_SBFSFK_Southern_Hemisphere_2324.pdf" target="_blank" rel="noopener">Precisions Snowboard, Freestyle and Freeski 2023–24</a>.</li>
 <li>NBC Olympics. <a href="https://www.nbcolympics.com/news/snowboarding-101-rules" target="_blank" rel="noopener">Snowboarding 101: Rules</a>.</li>
 <li>Olympics.com. <a href="https://www.olympics.com/en/milano-cortina-2026/results/sbd/je/m/ba----------------/fnl-/--------/result" target="_blank" rel="noopener">Men’s Snowboard Big Air final results, Milano Cortina 2026</a>.</li>
-<li>FiveThirtyEight. <a href="https://fivethirtyeight.com/features/how-the-winter-x-games-designs-its-courses/" target="_blank" rel="noopener">How the Winter X Games designs its courses</a>.</li></ol>
+<li>FiveThirtyEight. <a href="https://fivethirtyeight.com/features/how-the-winter-x-games-designs-its-courses/" target="_blank" rel="noopener">How the Winter X Games designs its courses</a>.</li>
+<li>Wolfsperger and others (2023). <a href="https://www.sciencedirect.com/science/article/pii/S2772696723000261" target="_blank" rel="noopener">Design parameters and landing impacts of snow park jumps in Switzerland</a>, supplementary material.</li></ol>
 </article>
 <footer><div class="in"><p><b>A mockup for trying the idea, not for building a real jump.</b> The ground is bare terrain without snow, from the survey or from the file you open. Riders are treated as a single point that takes off along the lip.</p><p>Ground, map and aerial photo: National Land Survey of Finland, Elevation model 2 m, Topographic Map and orthophotos, December 2026, CC BY 4.0. Flight simulation written in Blood. <a href="#about" id="f-about" style="color:inherit">Equations and assumptions</a></p></div></footer>
 <script src="flight.js"></script><script src="hills/list.js"></script><script src="delaunator.js"></script><script src="terrain.js"></script><script src="view3d.js"></script><script src="park.js"></script><script src="app.js"></script>
