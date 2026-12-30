@@ -97,15 +97,18 @@ function longest(lines) {
   }
   return best;
 }
-// A made-up park, so that the page can be tried without a file: four jumps of different sizes on a bending 11 degree slope.
+// A made-up park, so that the page can be tried without a file: four jumps on a bending 11 degree slope.
+// Takeoff angle, distance to the knuckle and steepest landing are those of the Swiss study: the medians of the M jumps, L4, the medians of the L and of the XL jumps.
 function example() {
-  const jumps = [[62, 8, 14, 1.9], [130, 11, 17, 2.5], [205, 14, 19, 3], [290, 16, 20, 3.4]], p = [], t = [], W = 9, rows = [], tan = d => Math.tan(d * Math.PI / 180); // lip, table, angle, height
-  for (let s = 0; s <= 360; s += 0.5) rows.push(s); for (const [lip, table] of jumps) rows.push(lip + 0.02, lip + table); rows.sort((a, b) => a - b);
+  const jumps = [[62, 7, 31, 12.5, 29], [135, 10.3, 27.8, 19, 34.5], [215, 12, 30, 19, 32], [325, 15.4, 33.3, 22, 34.5]], p = [], t = [], W = 9, rows = [], tan = d => Math.tan(d * Math.PI / 180); // lip, table, angle, radius of the takeoff curve, steepest landing
+  for (let s = 0; s <= 410; s += 0.5) rows.push(s); for (const [lip, table] of jumps) rows.push(lip + 0.02, lip + table); rows.sort((a, b) => a - b);
   const hill = s => s < 20 ? -tan(22) * s : -tan(22) * 20 - tan(11) * (s - 20);
-  const top = s => { let z = hill(s); for (const [lip, table, a, h] of jumps) {
-    const k = lip + table, L = 2 * h / (tan(a) + tan(11)), up = s - lip + L, lipZ = hill(lip) + h, kn = lipZ - 0.1;
-    if (up > 0 && s <= lip) z = Math.max(z, hill(s) + h * (up / L) ** 2); else if (s > lip && s <= k) z = Math.max(z, lipZ - 0.4 + (kn - lipZ + 0.4) * (s - lip) / table); else if (s > k) z = Math.max(z, kn - tan(14) * (s - k) - (tan(29) - tan(14)) * (s - k < 5 ? (s - k) ** 2 / 10 : s - k - 2.5)); } return z; };
-  rows.forEach((s, i) => { const x = s - s * s * 0.0004, y = -s * s * 0.0009, d = Math.atan2(-s * 0.0018, 1 - s * 0.0008); for (let j = 0; j <= 6; j++) { const w = (j - 3) / 3 * W; p.push(x - Math.sin(d) * w, y + Math.cos(d) * w, top(s) - Math.max(0, Math.abs(w) - 6) * 0.4); if (i && j) { const a = i * 7 + j; t.push(a - 8, a - 7, a, a - 8, a, a - 1); } } });
+  const top = s => { let z = hill(s); for (const [lip, table, a, R, fall] of jumps) {
+    const A = a * Math.PI / 180, B = 11 * Math.PI / 180, k = lip + table, L = R * (Math.sin(A) + Math.sin(B)), up = s - lip + L, lipZ = hill(lip - L) + R * (Math.cos(B) - Math.cos(A)), kn = lipZ - 0.1; // the takeoff is an arc that leaves the slope smoothly
+    if (up > 0 && s <= lip) z = hill(lip - L) + R * (Math.cos(B) - Math.sqrt(1 - (up / R - Math.sin(B)) ** 2)); else if (s > lip && s <= k) z = Math.max(z, lipZ - 0.4 + (kn - lipZ + 0.4) * (s - lip) / table);
+    else if (s > k) { const y = kn - tan(12) * (s - k) - (tan(fall) - tan(12)) * (s - k < 5 ? (s - k) ** 2 / 10 : s - k - 2.5); z = Math.max(z, y) + Math.max(0, 1.5 - Math.abs(z - y)) ** 2 / 6; } } return z; }; // rounded where the landing meets the slope
+  rows.forEach((s, i) => { const c = 0.0022, d = -c * s, x = Math.sin(c * s) / c, y = (Math.cos(c * s) - 1) / c; // along a circle, so that lengths stay true
+     for (let j = 0; j <= 6; j++) { const w = (j - 3) / 3 * W; p.push(x - Math.sin(d) * w, y + Math.cos(d) * w, top(s) - Math.max(0, Math.abs(w) - 6) * 0.4); if (i && j) { const a = i * 7 + j; t.push(a - 8, a - 7, a, a - 8, a, a - 1); } } });
   return { p, t, l: [], lines: [], layers: [], unit: 1, name: 'Example park' };
 }
 
