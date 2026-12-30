@@ -102,7 +102,8 @@ function longest(lines) {
 function example() {
   const jumps = [[62, 7, 31, 12.5, 29], [135, 10.3, 27.8, 19, 34.5], [215, 12, 30, 19, 32], [325, 15.4, 33.3, 22, 34.5]], p = [], t = [], W = 9, rows = [], tan = d => Math.tan(d * Math.PI / 180); // lip, table, angle, radius of the takeoff curve, steepest landing
   for (let s = 0; s <= 410; s += 0.5) rows.push(s); for (const [lip, table] of jumps) rows.push(lip + 0.02, lip + table); rows.sort((a, b) => a - b);
-  const hill = s => s < 20 ? -tan(22) * s : -tan(22) * 20 - tan(11) * (s - 20);
+  const over = (s, a, b) => s < a ? 0 : s < b ? (s - a) ** 2 / (2 * (b - a)) : s - (a + b) / 2; // integral of a slope that grows from 0 at a to 1 at b
+  const hill = s => (s < 20 ? -tan(22) * s : -tan(22) * 20 - tan(11) * (s - 20)) - (tan(22) - tan(11)) * (over(s, 255, 265) - over(s, 292, 307)); // the run-in to the last jump is steeper
   const top = s => { let z = hill(s); for (const [lip, table, a, R, fall] of jumps) {
     const A = a * Math.PI / 180, B = 11 * Math.PI / 180, k = lip + table, L = R * (Math.sin(A) + Math.sin(B)), up = s - lip + L, lipZ = hill(lip - L) + R * (Math.cos(B) - Math.cos(A)), kn = lipZ - 0.1; // the takeoff is an arc that leaves the slope smoothly
     if (up > 0 && s <= lip) z = hill(lip - L) + R * (Math.cos(B) - Math.sqrt(1 - (up / R - Math.sin(B)) ** 2)); else if (s > lip && s <= k) z = Math.max(z, lipZ - 0.4 + (kn - lipZ + 0.4) * (s - lip) / table);
