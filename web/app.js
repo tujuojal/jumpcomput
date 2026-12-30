@@ -5,9 +5,11 @@ const HOME = HILLS[0].place;
 let HILL = null; // the open hill, from hills/ or from the visitor's own file
 // rise: knuckle height compared with the lip. fall: the hardest typical landing when looking for the least snow.
 const PRESETS = {
-  Small: { height: 1.1, angle: 8, straight: 0.5, back: 0.5, step: 0.3, table: 4, rise: -0.3, round: 2, length: 10, aim: 40, fall: 0.6, runout: 6, kick: 5, width: 8 },
-  Medium: { height: 3, angle: 20, straight: 0.5, back: 1, step: 0.5, table: 9, rise: -0.3, round: 3, length: 17, aim: 40, fall: 0.9, runout: 10, kick: 5, width: 10 },
-  Large: { height: 6.4, angle: 30, straight: 0.5, back: 1, step: 0.8, table: 12, rise: 0.2, round: 4, length: 24, aim: 25, fall: 1.4, runout: 14, kick: 5, width: 14 },
+  Small: { height: 1.1, angle: 8, straight: 0.5, back: 0.5, step: 0.3, table: 4, rise: -0.3, round: 2, length: 10, aim: 40, fall: 0.6, runout: 6, kick: 5, width: 8, steep: 38 },
+  // Medium and Large follow the M and L jumps measured in Swiss snow parks (Wolfsperger and others 2023): angles and distances are medians.
+  // radius: of the takeoff curve, from the profiles of M2 and L4. The lip height follows from it and the hill's slope, so that the load stays the same on steeper hills.
+  Medium: { height: 1.7, radius: 12.5, angle: 31, straight: 0.5, back: 1, step: 0.3, table: 7, rise: -0.5, round: 3, length: 12, aim: 20, fall: 0.6, runout: 10, kick: 5, width: 10, flat: true, steep: 34 },
+  Large: { height: 2.4, radius: 19, angle: 30, straight: 0.5, back: 1, step: 0.5, table: 12, rise: -0.1, round: 3, length: 18, aim: 20, fall: 0.9, runout: 12, kick: 5, width: 12, flat: true, steep: 34.5 },
   // How resorts usually build: takeoff where a flat begins, 16 m to the knuckle, its highest point (crest) just above the lip, landing at most 38 degrees.
   Park: { height: 3, angle: 20, straight: 0.5, back: 1, step: 0.5, table: 16, crest: 0.1, round: 4, length: 20, aim: 40, fall: 1, runout: 12, kick: 5, width: 12, steep: 38, flat: true },
 };
@@ -285,7 +287,13 @@ function findDrop(p) {
 const crest = (s, p) => { let y = -99; for (let x = s.back; x <= p.table + 3; x += DX) y = Math.max(y, s.top(x) - s.lipY); return y; };
 // Moves a design to its place on the hill. The knuckle keeps its height compared with the lip, and the landing
 // its length, unless that makes it steeper than the limit: then it gets longer. Also finds the drop-in.
-function settle(p, rise, top) {
+// Lip height that gives the takeoff curve this radius on the hill at the lip: `takeoff` the other way round.
+function heightFor(p, R) {
+  const m = lipAt(p) * DX, g = (base(p, m) - base(p, m - 2 * DX)) / (2 * DX), a = Math.atan(g), b = Math.max(a + 0.03, p.angle * Math.PI / 180);
+  return +clamp(p.straight * (Math.tan(b) - g) + R * (Math.cos(a) - Math.cos(b) - g * (Math.sin(b) - Math.sin(a))), CTL.height[1], CTL.height[2]).toFixed(2);
+}
+function settle(p, rise, top, radius) {
+  if (radius) p = { ...p, height: heightFor(p, radius) };
   const m = lipAt(p) * DX, q = { ...p }, lift = r => { q.knuckle = +clamp(base(p, m) + p.height + r - base(p, m + p.table), 0.2, CTL.knuckle[2]).toFixed(2); };
   if (top === undefined) lift(rise); else { let a = -3, b = 2; for (let i = 0; i < 9; i++) { lift((a + b) / 2); if (crest(build(q), q) < top) a = (a + b) / 2; else b = (a + b) / 2; } }
   q.length = even(q) ? evenLanding(q).length : +clamp(Math.max(p.length, lengthFor(q, p.steep)), 4, CTL.length[2]).toFixed(1);
@@ -296,7 +304,7 @@ function settle(p, rise, top) {
 // or, with `least`, where the same soft landing takes the least snow.
 function placeJump(least = false) {
   const preset = PRESETS[st.preset];
-  const { fall = Math.max(shape ? shape.nominal[2] : 0, 0.6 * st.limit), rise = shape ? shape.kn - shape.lipY : 0, crest: high, flat, ...dims } = preset || {}, soft = even(st) ? Math.max(fall, 1.2 * st.efh) : fall, all = [];
+  const { fall = Math.max(shape ? shape.nominal[2] : 0, 0.6 * st.limit), rise = shape ? shape.kn - shape.lipY : 0, crest: high, flat, radius, ...dims } = preset || {}, soft = even(st) ? Math.max(fall, 1.2 * st.efh) : fall, all = [];
   for (let lip = 16; lip <= Math.max(16, prof.len - 20); lip += 1) {
     const p = { ...st, ...dims, lip }, k = lip + p.table;
     if (lip > 16 && lip > prof.len - room(p)) continue;
@@ -305,12 +313,12 @@ function placeJump(least = false) {
   }
   let best = null;
   if (least) {
-    const look = p => { const t = settle(p, rise, high); if (Math.abs(t.d.miss) > 0.5 || t.q.lip > prof.len - room(t.q)) return; const s = build(t.q), f = sim.cloud(s.ride, s.ground, inputs(t.q, true), 1, 1)[2]; if (!(f >= 0 && f <= soft)) return; t.fill = s.fill; if (!best || t.fill < best.fill) best = t; };
+    const look = p => { const t = settle(p, rise, high, radius); if (Math.abs(t.d.miss) > 0.5 || t.q.lip > prof.len - room(t.q)) return; const s = build(t.q), f = sim.cloud(s.ride, s.ground, inputs(t.q, true), 1, 1)[2]; if (!(f >= 0 && f <= soft)) return; t.fill = s.fill; if (!best || t.fill < best.fill) best = t; };
     all.forEach(([, p], i) => { if (i % 4 === 0) look(p); });
     if (best) { const mid = best.q.lip; all.forEach(([, p]) => { if (p.lip !== mid && Math.abs(p.lip - mid) < 4) look(p); }); Object.assign(st, best.q); return true; }
   }
   all.sort((a, b) => b[0] - a[0]);
-  for (const [, p] of all) { const t = settle(p, rise, high), m = Math.abs(t.d.miss) + Math.max(0, t.q.lip - prof.len + room(t.q)); if (!best || m < best.m) best = { ...t, m }; if (m <= 0.5) break; }
+  for (const [, p] of all) { const t = settle(p, rise, high, radius), m = Math.abs(t.d.miss) + Math.max(0, t.q.lip - prof.len + room(t.q)); if (!best || m < best.m) best = { ...t, m }; if (m <= 0.5) break; }
   Object.assign(st, best.q);
   return !least && best.m < 3;
 }
