@@ -14,10 +14,10 @@ const PRESETS = {
   Park: { height: 3, angle: 20, straight: 0.5, back: 1, step: 0.5, table: 16, crest: 0.1, round: 4, length: 20, aim: 40, fall: 1, runout: 12, kick: 5, width: 12, steep: 38, flat: true },
 };
 const BLANK = { lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, kick: 5, width: 8, smooth: 1,
-  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: '', preset: 'Medium', landing: 'even', efh: 0.5, mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], drift: [0, 0], spread: [0.5, 2], version: 4 };
+  snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: '', preset: 'Medium', landing: 'even', hand: false, efh: 0.5, mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], drift: [0, 0], spread: [0.5, 2], version: 4 };
 const STEPS = {
   map: ['Pick the spot', 'Pick a line down the hill', 'Start is the highest place riders could drop in. Finish is where they have slowed down again after landing.'],
-  slope: ['Read the slope', 'See how steep it is', 'The hill along your line at true scale. The colour of the ground shows the steepness.'],
+  slope: ['Read the slope', 'See how steep it is', 'The hill along your line at true scale. The colour of the ground shows the steepness. Drag Drop-in, Jump or Landing along it.'],
   jump: ['Shape the jump', 'Shape the takeoff and landing', 'Drag any point, or type exact values below. The angles in the ground are the hill’s own slope.'],
   ride: ['Send riders', 'Send thousands of riders over it', 'Every line is one rider with their own speed, pop, wind and snow. The landing is coloured by impact.'],
 };
@@ -303,6 +303,7 @@ function settle(p, rise, top, radius) {
 // Puts the landing on the steepest stretch that riders can reach with the right speed from this line,
 // or, with `least`, where the same soft landing takes the least snow.
 function placeJump(least = false) {
+  st.hand = false;
   const preset = PRESETS[st.preset];
   const { fall = Math.max(shape ? shape.nominal[2] : 0, 0.6 * st.limit), rise = shape ? shape.kn - shape.lipY : 0, crest: high, flat, radius, ...dims } = preset || {}, soft = even(st) ? Math.max(fall, 1.2 * st.efh) : fall, all = [];
   for (let lip = 16; lip <= Math.max(16, prof.len - 20); lip += 1) {
@@ -422,7 +423,7 @@ function show() {
   $('impact').innerHTML = R.falls.length ? li([`Typical rider: like dropping <b>${num(quant(R.falls, .5))} m</b> onto flat ground`, `Hardest 5%: more than <b>${num(quant(R.falls, .95))} m</b>`, `Typical time in the air: ${num(Math.max(0, s.nominal[1]))} s`]) : li([['Nobody lands on this line.']]);
   $('goodnote').textContent = R.count.good ? `${whole(R.count.good)} of ${whole(R.N)} riders (${pc(R.count.good, R.N)}) land between the knuckle and the end of the landing, inside its width, at ${num(st.limit, 2)} m impact or less. The numbers are the middle 90% of those riders.` : `No rider lands between the knuckle and the end of the landing, inside its width, at ${num(st.limit, 2)} m impact or less, so there is no acceptable range.`;
   $('ranges').innerHTML = R.count.good ? ranges().map(rangeRow).join('') : ''; $('rangekey').hidden = !R.count.good;
-  $('undo').disabled = !undo.length;
+  for (const b of ['undo', 'undo-m', 'undo-s']) $(b).disabled = !undo.length;
   document.querySelectorAll('input[data-k]').forEach(i => { const k = i.dataset.k; if (k === 'lip') i.max = Math.floor(prof.len - st.table - st.length - 4); if (k === 'inrun') i.max = shape.lip; i.value = +getv(k).toFixed(CTL[k][5]); });
   for (const k of ['straight', 'even']) $('l-' + k).setAttribute('aria-pressed', st.landing === k); document.querySelectorAll('[data-land]').forEach(e => { e.hidden = e.dataset.land !== st.landing; }); keys();
   document.querySelectorAll('#presets button').forEach(b => { const on = st.preset === b.textContent; b.setAttribute('aria-pressed', on); b.style.borderColor = on ? 'var(--hot)' : ''; });
@@ -499,25 +500,71 @@ function drawMap() {
     const along = m => { const t = m / prof.len; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
     const line = (p, q, c, lw) => { g.strokeStyle = c; g.lineWidth = lw; g.lineCap = 'round'; g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke(); };
     const din = along(st.drop), far = Math.hypot(din[0] - a[0], din[1] - a[1]) > 24;
-    if (drawing !== 2) { line(a, b, '#fff', 8); g.setLineDash([2, 9]); line(a, din, '#20152f', 3); g.setLineDash([]); line(din, b, '#20152f', 4); line(along(st.lip), along(st.lip + st.table + st.length), '#c9330f', 8); }
+    if (drawing !== 2) { line(a, b, '#fff', 8); g.setLineDash([2, 9]); line(a, din, '#20152f', 3); g.setLineDash([]); line(din, b, '#20152f', 4); line(along(st.lip + st.table), along(st.lip + st.table + st.length), '#1d7d46', 8); line(along(st.lip), along(st.lip + st.table), '#c9330f', 8); }
     const flip = b[0] < a[0] ? -1 : 1, lab = (s, p, f) => { g.font = '600 17px Barlow, sans-serif'; text(s, f > 0 ? p[0] + 16 : p[0] - 16 - g.measureText(s).width, p[1] + 6, true); };
     const flat = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]), mid = (s, p, f) => { if (!flat) return lab(s, p, f); g.font = '600 17px Barlow, sans-serif'; text(s, p[0] - g.measureText(s).width / 2, p[1] - 18, true); };
     for (const p of drawing === 2 ? [a] : [a, b]) { g.beginPath(); g.arc(...p, 10, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#c9330f'; g.stroke(); }
     if (drawing !== 2) { g.beginPath(); g.arc(...din, 8, 0, 7); g.fillStyle = '#c9330f'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); if (far) mid('Drop-in', din, -flip); }
-    lab(far || drawing === 2 ? 'Start' : 'Start and drop-in', a, -flip); if (drawing !== 2) { lab('Finish', b, flip); mid('Jump', along(st.lip + st.table / 2), flip); }
+    lab(far || drawing === 2 ? 'Start' : 'Start and drop-in', a, -flip); if (drawing !== 2) { lab('Finish', b, flip);
+      for (const t of Object.values(grips())) {
+        g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.moveTo(...t.at); g.lineTo(...t.mid); g.stroke(); g.strokeStyle = t.colour; g.lineWidth = 2.5; g.stroke();
+        g.beginPath(); g.roundRect(t.mid[0] - t.w / 2, t.mid[1] - 18, t.w, 36, 18); g.fillStyle = t.colour; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
+        g.fillStyle = '#fff'; for (const i of [0, 1]) for (const j of [-1, 0, 1]) { g.beginPath(); g.arc(t.mid[0] - t.w / 2 + 14 + i * 6, t.mid[1] + j * 6, 1.8, 0, 7); g.fill(); }
+        g.font = '600 17px Barlow, sans-serif'; g.fillText(t.name, t.mid[0] - t.w / 2 + 28, t.mid[1] + 6);
+      } }
   }
   const m = [1000, 500, 200, 100, 50, 20].find(v => v / MPP * view.k < w / 4) || 20, L = m / MPP * view.k;
   g.fillStyle = '#fff'; g.fillRect(w - 72 - L, h - 20, L + 4, 8); g.fillStyle = '#20152f'; g.fillRect(w - 70 - L, h - 18, L, 4); text(m + ' m', w - 62, h - 11);
 }
-const pts = new Map(); let hold = null, moved = 0, pinch = 0;
+// Handles beside the line for the whole jump and for its landing, so that a finger does not cover the place itself.
+let flank = 0; // which side each handle is on; kept while dragging
+function grips() {
+  const a = toPx(st.a), b = toPx(st.b), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, along = m => [a[0] + (b[0] - a[0]) * m / prof.len, a[1] + (b[1] - a[1]) * m / prof.len];
+  let n = [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; if (Math.abs(n[1]) > 0.5 ? n[1] > 0 : n[0] * (b[0] - a[0] || 1) < 0) n = [-n[0], -n[1]]; // jump above the line, or on the side of its other labels
+  const make = (name, colour, w, m, s) => { const at = along(m), far = 46 + Math.abs(n[0]) * w * 0.4; return { name, colour, w, at, mid: [at[0] + n[0] * s * far, at[1] + n[1] * s * far] }; };
+  const both = s => ({ jump: make('Jump', '#c9330f', 78, st.lip, s), land: make('Landing', '#1d7d46', 100, st.lip + st.table + st.length / 2, -s) });
+  const out = o => Object.values(o).filter(t => t.mid[0] < t.w / 2 + 4 || t.mid[0] > cv.clientWidth - t.w / 2 - 4 || t.mid[1] < 84 || t.mid[1] > cv.clientHeight - 44).length;
+  if (!hold || hold === 'pan' || !flank) flank = out(both(-1)) < out(both(1)) ? -1 : 1;
+  return both(flank);
+}
+// What a finger at p takes hold of: a handle, the nearest point, or the jump itself.
+function holdAt(p) {
+  for (const [k, t] of Object.entries(grips())) if (Math.abs(p[0] - t.mid[0]) < t.w / 2 + 6 && Math.abs(p[1] - t.mid[1]) < 24) return k;
+  const on = m => toPx(st.a.map((v, i) => v + (st.b[i] - v) * m / prof.len)), d = q => Math.hypot(q[0] - p[0], q[1] - p[1]), far = Math.hypot(on(st.drop)[0] - on(0)[0], on(st.drop)[1] - on(0)[1]) > 24;
+  const near = [['a', d(on(0))], ['b', d(on(prof.len))], ...(far ? [['drop', d(on(st.drop))]] : [])].sort((x, y) => x[1] - y[1])[0], E = st.lip + st.table + st.length;
+  let bar = [99, 0]; for (let m = st.lip; m <= E; m += 1) { const q = d(on(m)); if (q < bar[0]) bar = [q, m]; }
+  if (near[1] < 26 && near[1] <= bar[0] + 8) return near[0];
+  return bar[0] < 18 ? bar[1] > st.lip + st.table ? 'land' : 'jump' : 'pan';
+}
+// Moves part of the plan from how it was when taken hold of (g) by d height pixels. Jump: everything together. Landing: nearer or
+// further along the line, and sideways the line turns around the lip. Start, Finish: the jump stays as near its place as the line allows.
+// Slide: the jump along the line, by d[0] map pixels. The knuckle keeps its height compared with the lip. The drop-in follows to give the
+// right speed, unless it was placed by hand (st.hand). Returns false if it cannot go there.
+function shift(what, g, d) {
+  const s = g.s, len = g.len / MPP, u = [0, 1].map(i => (s.b[i] - s.a[i]) / len), p = [0, 1].map(i => s.a[i] + u[i] * s.lip / MPP), q = structuredClone(s), lo = 5, hi = SIZE - 6, inside = e => e.every(v => v >= lo && v <= hi);
+  if (what === 'slide') q.lip = clamp(s.lip + d[0] * MPP, 10, Math.max(10, g.len - room(s)));
+  else if (what === 'jump') { const by = d.map((v, i) => clamp(v, lo - Math.min(s.a[i], s.b[i]), hi - Math.max(s.a[i], s.b[i]))); q.a = s.a.map((v, i) => v + by[i]); q.b = s.b.map((v, i) => v + by[i]); }
+  else if (what === 'land') {
+    const c = (s.table + s.length / 2) / MPP, v = d.map((m, i) => u[i] * c + m), r = Math.hypot(...v); if (r < 2) return false;
+    q.table = +clamp((c + d[0] * u[0] + d[1] * u[1]) * MPP - s.length / 2, CTL.table[1], CTL.table[2]).toFixed(1); q.preset = ''; q.a = p.map((m, i) => m - v[i] / r * s.lip / MPP); q.b = p.map((m, i) => m + v[i] / r * (len - s.lip / MPP));
+  } else {
+    q[what] = s[what].map((v, i) => clamp(v + d[i], lo, hi)); const v = [0, 1].map(i => q.b[i] - q.a[i]), l = Math.hypot(...v); if (l * MPP < 60) return false;
+    q.lip = clamp(((p[0] - q.a[0]) * v[0] + (p[1] - q.a[1]) * v[1]) / l * MPP, 10, Math.max(10, l * MPP - room(q)));
+  }
+  const longer = () => { const v = [0, 1].map(i => q.b[i] - q.a[i]), l = Math.hypot(...v), more = (q.lip + room(q)) / MPP - l; if (more > 0) q.b = q.b.map((m, i) => m + v[i] / l * more); };
+  if (what === 'land') longer(); if (!inside(q.a) || !inside(q.b) || sample(blurred, ...q.a) <= sample(blurred, ...q.b)) return false;
+  const old = st, { crest: high, radius } = PRESETS[q.preset] || {}; st = q; readLine(); const t = settle(q, g.rise, high, radius); Object.assign(q, t.q); if (s.hand) q.drop = s.drop;
+  if (what !== 'b' && what !== 'slide') { longer(); if (!inside(q.b)) { st = old; readLine(); return false; } }
+  return true;
+}
+const pts = new Map(); let hold = null, held = null, moved = 0, pinch = 0;
 const xy = (e, el) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 function zoomAt(f, x = cv.clientWidth / 2, y = cv.clientHeight / 2) { const k = clamp(view.k * f, Math.max(cv.clientWidth, cv.clientHeight) / SIZE, 14); view.x = x - (x - view.x) * k / view.k; view.y = y - (y - view.y) * k / view.k; view.k = k; drawMap(); }
 cv.addEventListener('pointerdown', e => {
   const p = xy(e, cv); pts.set(e.pointerId, p); cv.setPointerCapture(e.pointerId); moved = 0;
-  const near = q => Math.hypot(toPx(q)[0] - p[0], toPx(q)[1] - p[1]) < 26;
-  const t = st.drop / prof.len, din = st.a.map((v, i) => v + (st.b[i] - v) * t), da = toPx(st.a), dd = toPx(din);
-  hold = pts.size > 1 || drawing ? 'pan' : near(din) && Math.hypot(dd[0] - da[0], dd[1] - da[1]) > 24 ? 'drop' : near(st.b) ? 'b' : near(st.a) ? 'a' : 'pan';
-  if (hold !== 'pan') remember();
+  if (held && pts.size > 1) letGo();
+  const what = pts.size > 1 || drawing ? 'pan' : holdAt(p); hold = what;
+  if (hold !== 'pan') { remember(); held = { s: structuredClone(st), len: prof.len, rise: shape.kn - shape.lipY, p }; }
   if (pts.size === 2) { const [q, r] = [...pts.values()]; pinch = Math.hypot(q[0] - r[0], q[1] - r[1]); }
 });
 cv.addEventListener('pointermove', e => {
@@ -525,14 +572,20 @@ cv.addEventListener('pointermove', e => {
   const p = xy(e, cv), o = pts.get(e.pointerId); pts.set(e.pointerId, p); moved += Math.hypot(p[0] - o[0], p[1] - o[1]);
   if (pts.size === 2) { const [q, r] = [...pts.values()], d = Math.hypot(q[0] - r[0], q[1] - r[1]); if (pinch) zoomAt(d / pinch, (q[0] + r[0]) / 2, (q[1] + r[1]) / 2); pinch = d; return; }
   if (hold === 'pan') { view.x += p[0] - o[0]; view.y += p[1] - o[1]; drawMap(); }
-  else if (hold === 'drop') { const q = toMap(...p), v = [st.b[0] - st.a[0], st.b[1] - st.a[1]]; st.drop = clamp(((q[0] - st.a[0]) * v[0] + (q[1] - st.a[1]) * v[1]) / Math.hypot(...v) * MPP, 0, prof.len); refresh(300); tip(`In-run ${num(shape.lip - st.drop, 0)} m, ${kmh(shape.nominal[3])} km/h at the lip`); }
-  else if (hold) { const q = toMap(...p).map(v => clamp(v, 5, SIZE - 6)), other = st[hold === 'a' ? 'b' : 'a']; if (Math.hypot(q[0] - other[0], q[1] - other[1]) * MPP < 50) return;
-    st[hold] = q; refresh(300); hold = st.a === q ? 'a' : 'b'; }
+  else if (hold === 'drop') { if (moved <= 4) return; const q = toMap(...p), v = [st.b[0] - st.a[0], st.b[1] - st.a[1]]; st.drop = clamp(((q[0] - st.a[0]) * v[0] + (q[1] - st.a[1]) * v[1]) / Math.hypot(...v) * MPP, 0, prof.len); st.hand = true; refresh(300); tell(); }
+  else if (held && moved > 4) { if (shift(hold, held, [(p[0] - held.p[0]) / view.k, (p[1] - held.p[1]) / view.k])) { refresh(300); tell(); } else tip('It cannot go there. Start has to be higher than Finish, and both inside the map.'); }
 });
+const tell = () => tip(`${hold === 'land' ? `${num(st.table)} m from lip to knuckle, hill under the landing ${num(deg(shape.hillSlope), 0)}°` : hold === 'drop' ? `In-run ${num(shape.lip - shape.drop, 0)} m` : `Hill under the landing ${num(deg(shape.hillSlope), 0)}°`}. ${typical()}`);
+function typical() { // where the typical rider ends up, compared with the chosen landing point
+  const [x, , fall, v] = shape.nominal, off = x - st.table - st.length * st.aim / 100; if (!(v > 0)) return 'Riders stop before the lip.';
+  return `${kmh(v)} km/h at the lip, ` + (x < 0 || x > st.table + st.length ? 'past the landing: too fast' : x < st.table ? `${num(st.table - x)} m short of the knuckle: too slow` : `lands ${num(x - st.table)} m past the knuckle` + (Math.abs(off) > 2 ? `, ${num(Math.abs(off))} m ${off < 0 ? 'before' : 'beyond'} the aim` : '')) + '.';
+}
+function letGo() {
+  held = null; frozen = null; if (moved > 4) { refresh(); tell(); } else undo.pop(); hold = null; paint();
+}
 const up = e => {
   if (!pts.delete(e.pointerId)) return;
-  if (hold === 'a' || hold === 'b') { placeJump(); refresh(); }
-  else if (hold === 'drop') refresh();
+  if (held) letGo();
   else if (drawing && moved < 8 && e.type === 'pointerup') {
     const q = toMap(...xy(e, cv)).map(v => clamp(v, 5, SIZE - 6));
     if (drawing === 1) { remember(); st.a = q; drawing = 2; tip('Now tap where riders finish, further down.'); drawMap(); }
@@ -616,7 +669,7 @@ function window_(a, b) {
   const w = (b - a) / zoom.k, m = clamp(a + (b - a) * zoom.mid, a + w / 2, b - w / 2); return [m - w / 2, m + w / 2]; }
 // Each point: name, place, what dragging it by (dx, dy) metres does to the design s, and what to report.
 const POINTS = [
-  ['Drop-in', s => s.drop - s.lip, (p, s, dx) => { st.drop = clamp(p.drop + dx, 0, s.lip); }, () => `${num(shape.lip - st.drop)} m in-run, ${kmh(shape.nominal[3])} km/h at the lip`],
+  ['Drop-in', s => s.drop - s.lip, (p, s, dx) => { st.drop = clamp(p.drop + dx, 0, s.lip); st.hand = true; }, () => `${num(shape.lip - st.drop)} m in-run, ${kmh(shape.nominal[3])} km/h at the lip`],
   ['Curve starts', s => -s.reach, (p, s, dx) => { let a = Math.max(0, deg(s.slope) + 2), b = 45; for (let i = 0; i < 30; i++) { const m = (a + b) / 2, t = takeoff({ ...p, angle: m }, s.slope, s.lip); if (t.T + t.S > s.reach - dx) a = m; else b = m; } set('angle', a); }, () => `takeoff angle ${num(st.angle)}°`],
   ['Straight part starts', s => -s.S, (p, s, dx) => set('straight', s.S - dx), () => `${num(shape.S)} m straight before the lip`],
   ['Lip', () => 0, (p, s, dx, dy) => { const lip = clamp(p.lip + dx, 10, p.lip + p.table - 2); set('lip', lip); set('table', p.table + p.lip - st.lip); set('height', p.height + dy - (st.lip - p.lip) * s.slope); set('step', p.step + (st.height - p.height) + (st.lip - p.lip) * s.slope); }, () => `${num(st.height, 2)} m high, ${num(st.table)} m to the knuckle`],
@@ -633,6 +686,18 @@ function slopeTip(p) {
   const m = clamp(p[0] / sc.k + sc.x0, 0.5, prof.len - 0.5), i = Math.round(m / DX), a = Math.max(0, i - 1), b = Math.min(prof.n, i + 1), f = g => { const d = deg((g(a) - g(b)) / ((b - a) * DX)); return `${num(Math.abs(d))}° ${d < 0 ? 'up' : 'down'}`; };
   tip(step === 'slope' ? `${num(m, 0)} m from the start: ${f(q => prof.y[q])}` : `Hill ${f(q => prof.y[q])}, snow surface ${f(surface)}`);
 }
+// The same handles in the view of the whole slope. Here everything moves along the line.
+function tabs() {
+  const y = m => (sc.hi - prof.y[Math.min(prof.n, Math.round(m / DX))] - st.snow) * sc.k, W = svg.clientWidth, H = (sc.y[1] - sc.y[0]) * sc.k;
+  const make = (name, colour, w, m, up) => { const at = [(m - sc.x0) * sc.k, y(m)]; return { name, colour, w, at, mid: [clamp(at[0], w / 2 + 3, W - w / 2 - 3), clamp(at[1] + up, 21, H - 42)] }; };
+  const t = { drop: make('Drop-in', '#2f2147', 98, shape.drop, 44), slide: make('Jump', '#c9330f', 78, shape.lip, -54), land: make('Landing', '#1d7d46', 100, shape.lip + st.table + st.length / 2, 44) };
+  if (Math.abs(t.land.mid[0] - t.drop.mid[0]) < 104 && Math.abs(t.land.mid[1] - t.drop.mid[1]) < 42) t.land.mid[1] = Math.min(t.drop.mid[1] + 42, H - 42);
+  return t;
+}
+function tabAt(p) {
+  let far = 24, best = null; for (const [k, t] of Object.entries(tabs())) { if (Math.abs(p[0] - t.mid[0]) < t.w / 2 + 4 && Math.abs(p[1] - t.mid[1]) < 22) return k; const d = Math.hypot(p[0] - t.at[0], p[1] - t.at[1]); if (d < far) { far = d; best = k; } }
+  return best;
+}
 const report = i => tip(`${POINTS[i][0]}: ${POINTS[i][3]()}`);
 function drawSide() {
   const W = svg.clientWidth; if (!W) return;
@@ -641,7 +706,7 @@ function drawSide() {
   const rg = frozen || (all ? [0, prof.len] : window_(Math.max(0, lip - Math.max(s.reach, 8) - 6), Math.min(prof.len, lip + st.table + st.length + Math.max(8, st.runout / 2) + 4)));
   const k = W / (rg[1] - rg[0]), i0 = Math.floor(rg[0] / DX), i1 = Math.min(prof.n, Math.ceil(rg[1] / DX));
   let hi = -1e9, lo = 1e9; for (let i = i0; i <= i1; i++) { hi = Math.max(hi, surface(i)); lo = Math.min(lo, prof.y[i]); }
-  hi = Math.max(hi + (all ? 0 : 1), all ? -1e9 : s.lipY + 5) + (step !== 'slope' && W < 640 ? step === 'ride' ? 126 : 76 : 30) / k; lo -= (all ? 34 : 84) / k;
+  hi = Math.max(hi + (all ? 0 : 1), all ? -1e9 : s.lipY + 5) + (all ? 70 : W < 640 ? step === 'ride' ? 126 : 76 : 30) / k; lo -= (all ? W < 640 ? 150 : 96 : 84) / k;
   if (frozen?.y) [lo, hi] = frozen.y;
   const H = clamp((hi - lo) * k, 200, 640); sc = { k, x0: rg[0], hi, rg, y: [lo, hi] };
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
@@ -651,14 +716,14 @@ function drawSide() {
   const close = b => `L${X(b * DX)} ${H}L${X(i0 * DX)} ${H}Z`;
   if (!all) h += `<path d="${path(surface, i0, i1)}${close(i1)}" fill="#fff"/>`;
   h += `<path d="${path(i => prof.y[i] + st.snow, i0, i1)}${close(i1)}" fill="#cdbfe0"/><path d="${path(i => prof.y[i], i0, i1)}${close(i1)}" fill="#3a2a57"/>`;
+  if (all) h += `<path d="${path(surface, Math.max(0, Math.round((s.lip - s.reach) / DX)), Math.min(prof.n, Math.round((s.lip + st.table + st.length + st.runout / 2) / DX)))}" stroke="#20152f" stroke-width="2" fill="#ffffffb3"/>`; // the finished jump
   // The hill's own slope: a coloured band, with angles above it, or in the ground when a jump is on top.
   const lift = all ? st.snow : 0;
   for (let i = i0; i < i1; i += 5 / DX) { const j = Math.min(i + 5 / DX, i1), d = deg((prof.y[i] - prof.y[j]) / ((j - i) * DX)); h += `<path d="${path(q => prof.y[q] + lift, i, j)}" stroke="${steep(d)}" stroke-width="${all ? 6 : 4}" fill="none"/>`; }
   const gap = Math.max(5, Math.ceil(64 / k / 5) * 5);
   for (let m = Math.ceil(rg[0] / gap) * gap + gap / 2; m + gap / 3 <= rg[1]; m += gap) { const i = Math.min(prof.n, Math.round(m / DX)), a = Math.max(0, i - 5 / DX), b = Math.min(prof.n, i + 5 / DX); h += txt(X(m), +Yy(prof.y[i] + lift) + (all ? -14 : 22), Math.round(deg((prof.y[a] - prof.y[b]) / ((b - a) * DX))) + '°', 'middle', all ? '#20152f' : '#fff'); }
   if (all) {
-    const p0 = [X(s.drop), Yy(prof.y[s.D] + st.snow)], e0 = Math.round((s.lip + st.table) / DX), e1 = Math.min(prof.n, Math.round((s.lip + st.table + st.length) / DX));
-    h += `<path d="${path(q => prof.y[q] - 9 / k, e0, e1)}" stroke="#fff" stroke-width="3" fill="none"/>` + txt((+X(e0 * DX) + +X(e1 * DX)) / 2, +Yy(prof.y[Math.round((e0 + e1) / 2)]) + 34, 'Landing', 'middle', '#fff') + `<circle cx="${p0[0]}" cy="${p0[1]}" r="8" fill="#c9330f" stroke="#fff" stroke-width="3"/>` + txt(Math.max(12, +p0[0] - 20), +p0[1] + 30, 'Drop-in', 'start', '#fff');
+    for (const t of Object.values(tabs())) h += `<path d="M${t.at}L${t.mid}" stroke="#fff" stroke-width="3"/><circle cx="${t.at[0]}" cy="${t.at[1]}" r="7" fill="${t.colour}" stroke="#fff" stroke-width="3"/><rect x="${t.mid[0] - t.w / 2}" y="${t.mid[1] - 18}" width="${t.w}" height="36" rx="18" fill="${t.colour}" stroke="#fff" stroke-width="2.5"/>${[0, 1].map(i => [-1, 0, 1].map(j => `<circle cx="${t.mid[0] - t.w / 2 + 14 + i * 6}" cy="${t.mid[1] + j * 6}" r="1.8" fill="#fff"/>`).join('')).join('')}` + txt(t.mid[0] - t.w / 2 + 28, t.mid[1] + 5, t.name, 'start', '#fff');
     h += txt(12, H - 12, 'Start', 'start', '#fff') + txt(W - 12, H - 12, `${whole(prof.len)} m`, 'end', '#fff');
   } else {
     if (step === 'ride') {
@@ -693,15 +758,25 @@ function drawSide() {
 }
 let grab = null, picked = -1, refit = false; // refit: the map was hidden when another line was opened
 svg.addEventListener('pointerdown', e => {
-  if (step === 'map' || step === 'slope') return;
+  if (step === 'map') return;
+  if (step === 'slope') {
+    const p = xy(e, svg), what = !held && tabAt(p); if (!what) return; e.preventDefault(); svg.setPointerCapture(e.pointerId); remember(); moved = 0; hold = what;
+    held = { s: structuredClone(st), len: prof.len, rise: shape.kn - shape.lipY, p, id: e.pointerId }; frozen = Object.assign([...sc.rg], { y: sc.y }); return;
+  }
   const p = xy(e, svg), i = nearest(p);
   if (i >= 0) { e.preventDefault(); remember(); grab = { i, p, s: { ...st }, g: shape }; picked = i; frozen = Object.assign([...sc.rg], { y: sc.y }); drawSide(); report(i); }
   else if (zoom.k > 1) grab = { p, mid: zoom.mid };
   if (grab) svg.setPointerCapture(e.pointerId);
 });
-svg.addEventListener('touchstart', e => { const t = e.touches[0]; if (nearest(xy(t, svg)) >= 0) e.preventDefault(); }, { passive: false });
+svg.addEventListener('touchstart', e => { const t = e.touches[0]; if (nearest(xy(t, svg)) >= 0 || step === 'slope' && tabAt(xy(t, svg))) e.preventDefault(); }, { passive: false });
 svg.addEventListener('pointermove', e => {
   const p = xy(e, svg);
+  if (held) {
+    if (e.pointerId !== held.id) return; const m = (p[0] - held.p[0]) / sc.k, { s } = held; moved = Math.max(moved, Math.abs(p[0] - held.p[0])); if (moved <= 4) return;
+    if (hold === 'drop') { st.drop = clamp(s.drop + m, 0, shape.lip); st.hand = true; }
+    else if (!shift(hold, held, hold === 'slide' ? [m / MPP, 0] : [0, 1].map(i => (s.b[i] - s.a[i]) / held.len * m))) return tip('It cannot go there.');
+    refresh(300); tell(); return;
+  }
   if (grab && grab.s) {
     Object.assign(st, grab.s); POINTS[grab.i][2](grab.s, grab.g, (p[0] - grab.p[0]) / sc.k, (grab.p[1] - p[1]) / sc.k);
     st.preset = ''; refresh(300); report(grab.i); return;
@@ -714,9 +789,9 @@ svg.addEventListener('pointermove', e => {
   for (const r of drawn()) { const d = Math.abs(cloud[r * FIELDS] - m); if (cloud[r * FIELDS] >= 0 && d < best) { best = d; pick = r; } }
   if (pick !== was) { const o = pick * FIELDS; tip(pick < 0 ? '' : `This rider: ${kmh(cloud[o + 3])} km/h at the lip, lands ${num(cloud[o])} m out, ${num(Math.abs(lateral[pick * 3 + 2]))} m to the ${lateral[pick * 3 + 2] < 0 ? 'left' : 'right'}, impact like a ${num(cloud[o + 2])} m drop`); drawSide(); }
 });
-svg.addEventListener('pointerleave', () => { if (!grab && (step === 'jump' || step === 'slope')) { picked = -1; tip(''); drawSide(); }
+svg.addEventListener('pointerleave', () => { if (!grab && !held && (step === 'jump' || step === 'slope')) { picked = -1; tip(''); drawSide(); }
   if (!grab && pick >= 0) { pick = -1; tip(''); drawSide(); } });
-const drop = () => { if (!grab) return; const i = grab.s ? grab.i : -1; grab = null; frozen = null; if (i >= 0) { refresh(); report(i); } };
+const drop = e => { if (held && e.pointerId === held.id) return letGo(); if (!grab) return; const i = grab.s ? grab.i : -1; grab = null; frozen = null; if (i >= 0) { refresh(); report(i); } };
 svg.addEventListener('pointerup', drop); svg.addEventListener('pointercancel', drop);
 
 // ---- Controls and state ----
@@ -733,7 +808,7 @@ const CTL = {
 const getv = k => k === 'land' ? deg(shape.fall) : k === 'inrun' ? shape.lip - st.drop : st[k];
 const set = (k, v) => { const [, a, b, , , d] = CTL[k]; st[k] = +clamp(v, a, b).toFixed(d); };
 // Landing angle and length share one degree of freedom: the landing always ends on the hill.
-const put = (k, v) => { if (k === 'land') st.length = clamp(lengthFor(st, v), 4, 60); else if (k === 'length' && even(st)) st.knuckle = knuckleFor(st, v); else if (k === 'inrun') st.drop = Math.max(0, shape.lip - v); else set(k, v); };
+const put = (k, v) => { if (k === 'land') st.length = clamp(lengthFor(st, v), 4, 60); else if (k === 'length' && even(st)) st.knuckle = knuckleFor(st, v); else if (k === 'inrun') { st.drop = Math.max(0, shape.lip - v); st.hand = true; } else set(k, v); };
 const ctl = (k, at = '') => { const [name, a, b, s, u] = CTL[k], q = `data-k="${k}" min="${a}" max="${b}"`; return `<div class="ctl"><label for="n-${k}${at}">${name}</label><span><input id="n-${k}${at}" type="number" step="any" ${q}>${u}</span><input id="i-${k}${at}" type="range" step="${s}" ${q} aria-label="${name}"></div>`; };
 function remember() { const j = JSON.stringify(st); if (undo.at(-1) !== j) undo.push(j); if (undo.length > 50) undo.shift(); }
 const pack = () => ({ st, step });
@@ -926,7 +1001,8 @@ function setup() {
     if (even(st)) { let [, a, b] = CTL.knuckle; for (let i = 0; i < 14; i++) { const m = (a + b) / 2; if (build({ ...st, knuckle: m }).deck < 0) a = m; else b = m; } st.knuckle = +((a + b) / 2).toFixed(2); }
     else { st.knuckle = +levelKnuckle(st).toFixed(2); put('land', angle); }
     refresh(); };
-  $('fit').onclick = () => { remember(); const d = findDrop(st); st.drop = d.drop; refresh(); if (Math.abs(d.miss) > 1) tip(d.miss < 0 ? 'Too slow even from Start. Move Start higher up, or the jump further down.' : 'Too fast even with the shortest in-run. Move the jump or make it bigger.'); };
+  $('fit').onclick = () => { remember(); const d = findDrop(st); st.drop = d.drop; st.hand = false; refresh(); if (Math.abs(d.miss) > 1) tip(d.miss < 0 ? 'Too slow even from Start. Move Start higher up, or the jump further down.' : 'Too fast even with the shortest in-run. Move the jump or make it bigger.'); };
+  $('refind').onclick = () => $('fit').click();
   $('steepest').onclick = () => { remember(); const ok = placeJump(); refresh(); if (!ok) tip('No spot on this line gives the right speed. Try a longer line or a different size.'); };
   $('least').onclick = () => { remember(); const ok = placeJump(true); refresh(); if (!ok) tip('No spot on this line gives a soft enough typical landing, so this is the steepest spot riders can use.'); };
   $('whole-run').onclick = () => { if (look.solid) setLook({ solid: false }); zoom.all = !zoom.all; zoom.k = 1; zoom.mid = 0.5; drawSide(); };
@@ -948,6 +1024,7 @@ function setup() {
   }); $('own-pick').onclick = () => $('own-file').click(); $('own-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ownHill(f); };
   $('ground-pick').onclick = () => $('ground-file').click(); $('ground-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) useGround(f); };
   $('ground-off').onclick = () => { fine = null; layGround(); refresh(); drawMap(); store('readwrite', s => s.delete(HILL.place)); };
+  $('undo-m').onclick = $('undo-s').onclick = () => $('undo').click(); $('auto').onclick = () => $('steepest').click();
   $('undo').onclick = () => { if (undo.length) { st = JSON.parse(undo.pop()); fillAsm(); refresh(); } };
   $('again').onclick = () => { seed++; refresh(); };
   addEventListener('hashchange', () => go(location.hash.slice(1), false)); addEventListener('popstate', () => go(location.hash.slice(1), false));
@@ -968,7 +1045,7 @@ function upgrade(p) {
     s = { ...s, a: to(s.a), b: to(s.b), place: HILL.place };
   }
   if (s.place !== HILL.place) s = { ...s, a: START.a, b: START.b, lip: START.lip, drop: START.drop, place: HILL.place, fresh: true }; // a plan from another hill keeps its settings
-  s = { landing: 'straight', efh: BLANK.efh, smooth: START.smooth, steep: START.steep, aim: START.aim, kick: START.kick, drift: [...START.drift], spread: [...START.spread], ...s };
+  s = { landing: 'straight', hand: false, efh: BLANK.efh, smooth: START.smooth, steep: START.steep, aim: START.aim, kick: START.kick, drift: [...START.drift], spread: [...START.spread], ...s };
   if (!['straight', 'even'].includes(s.landing)) s.landing = 'straight';
   return valid(s) ? s : null;
 }

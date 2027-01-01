@@ -20,6 +20,7 @@ cd sim && blood check && blood test  # test the simulator (Blood 0.0.23)
 - Units are metres, seconds and radians inside the simulator. The page shows km/h, degrees and centimetres. Heights along the line are 0.25 m apart (`DX`).
 - `launch()` in `web/app.js` repeats `takeoff` from `sim/flight.blood`, and `inputs()` sets the order of the simulator's parameters. Keep them in step.
 - `section()` in `web/app.js` defines the finished surface for both the snow volume and the 3D view.
+- `shift()` in `web/app.js` moves the jump, landing or line for the handles in both the map (`grips()`) and the slope view (`tabs()`). The drop-in is found again after each move unless `st.hand` is set.
 - `web/park.js` tests imported designs. It gets the simulator, `launch()` and the rider settings from `go()` in `web/app.js`, and keeps its state (line, edits, speed checks) in `jumppark1` and the opened file in IndexedDB under `park`.
 - The page must work without fetching remote data: the terrain and map files of the listed hills are in `web/`. Only `web/finland.js` (any other place in Finland) fetches, through a relay that holds the API key, and it is hidden on claude.ai, where fetching is blocked.
 - Plans are saved in the browser's `localStorage`: the latest in `jumpplan1`, and one per hill in `jumpplan1:<place>`. Named designs are a list in `jumpdesigns1`. When adding a field to `BLANK`, give older plans a default in `upgrade()`. Do not rename a hill's `place`.
