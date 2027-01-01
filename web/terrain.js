@@ -328,5 +328,5 @@ window.readHill = async (file, size, metres, note = () => {}) => {
   const own = { name: '', swap, px: (a, b) => swap ? [(b - corner[0]) / metres, (corner[1] - a) / metres] : [(a - corner[0]) / metres, (corner[1] - b) / metres], file: (x, y) => { const e = corner[0] + metres * x, v = corner[1] - metres * y; return swap ? [v, e] : [e, v]; } };
   return { ...await readTerrain(file, { corner, metres, size, own, ground: () => 0 }, note, got.points ? null : got), corner, cut: Math.max(X[n - 1] - X[0], Y[n - 1] - Y[0]) > size * metres };
 };
-window.terrainKit = { lines, readXml }; // used by park.js
+window.terrainKit = { lines, readXml, readTiff }; // used by park.js and finland.js
 }
