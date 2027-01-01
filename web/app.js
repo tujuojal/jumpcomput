@@ -272,6 +272,34 @@ function build(p) {
 const inputs = (p, still) => FACTORS.flatMap((_, i) => [p.mean[i], still ? 0 : p.sd[i]]).concat(tan(p.angle));
 // Same as `takeoff` in the simulator: a pop of this height, at right angles to the lip.
 const launch = (s, v, pop, wind, drag) => { const c = 1 / Math.hypot(1, s.lipSlope), up = Math.sqrt(2 * 9.81 * Math.max(0, pop)); return [(v - up * s.lipSlope) * c, (v * s.lipSlope + up) * c, wind, drag]; };
+// Force on the typical rider's legs along the in-run, in g, every DX. The same steps as `ride` in the simulator, which only returns the highest value.
+function forces(s, [friction, start, drag, , wind] = st.mean) {
+  const r = s.ride, out = []; let v2 = Math.max(0, start) ** 2, before = (r[1] - r[0]) / DX;
+  for (let i = 0; i < r.length - 1 && v2 > 0; i++) {
+    const dy = r[i + 1] - r[i], ds = Math.hypot(DX, dy), cos = DX / ds, N = Math.max(0, 9.81 * cos + v2 * (dy / DX - before) / DX * cos ** 3), v = Math.sqrt(v2);
+    out.push(N / 9.81); v2 += 2 * (-9.81 * dy - (Math.max(0, friction) * N + Math.max(0, drag) * Math.sqrt(Math.max(0, v2 - 2 * v * wind * cos + wind * wind)) * (v - wind * cos)) * ds); before = dy / DX;
+  }
+  return v2 > 0 ? out : null;
+}
+let force = null; // what the force chart shows: { g, x(i), ... }
+function drawForce(at = -1) {
+  const box = $('force'), W = box.clientWidth, s = shape; if (!W || !s) return;
+  const all = forces(s); if (!all) { box.innerHTML = ''; box.setAttribute('height', 0); $('forceinfo').textContent = 'The typical rider stops before the lip.'; force = null; return; }
+  const g = all.slice(-Math.min(all.length, Math.round((s.reach + 5) / DX))), n = g.length, far = i => (n - 1 - i) * DX, H = 190, l = 34, r = 14, t = 26, b = 30;
+  const top = Math.max(st.load, ...g) * 1.12, X = i => l + (W - l - r) * i / (n - 1), Y = v => t + (H - t - b) * (1 - v / top), last = Math.round(s.S / DX), c0 = clamp(n - 1 - Math.round(s.reach / DX), 0, n - 1), c1 = clamp(n - 3 - last, 0, n - 1);
+  let peak = c0; for (let i = c0; i < n; i++) if (g[i] > g[peak]) peak = i;
+  const text = (x, y, v, a = 'middle', c = 'var(--ink)') => `<text x="${x}" y="${y}" text-anchor="${a}" fill="${c}" font-size="15" font-weight="600">${v}</text>`, dot = i => `<circle cx="${X(i)}" cy="${Y(g[i])}" r="5" fill="var(--hot)" stroke="var(--bg)" stroke-width="2"/>`;
+  let h = ''; for (let v = 0; v <= top; v++) h += `<path d="M${l} ${Y(v)}H${W - r}" stroke="var(--line)"/>` + text(l - 8, Y(v) + 5, v, 'end', 'var(--soft)');
+  const gap = s.reach > 14 ? 5 : 2; for (let m = 0; m <= far(0); m += gap) { const i = n - 1 - m / DX; h += text(X(i), H - 8, m ? `${m} m` : 'Lip', m ? 'middle' : 'end', 'var(--soft)'); }
+  h += `<path d="M${l} ${Y(st.load)}H${W - r}" stroke="var(--hot)" stroke-dasharray="5 5"/>` + text(l + 4, Y(st.load) - 6, `Your limit ${num(st.load)} g`, 'start', 'var(--soft)');
+  h += `<path d="M${X(c0)} ${t}V${H - b}" stroke="var(--soft)" stroke-dasharray="2 5"/>` + `<path d="${g.map((v, i) => `${i ? 'L' : 'M'}${num(X(i))} ${num(Y(v))}`).join('')}" fill="none" stroke="var(--hot)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  if (at >= 0) h += `<path d="M${X(at)} ${t}V${H - b}" stroke="var(--ink)"/>${dot(at)}` + text(clamp(X(at), l + 70, W - 78), 16, `${num(g[at])} g, ${num(far(at))} m before the lip`);
+  else { h += dot(peak) + text(Math.min(X(peak) + 4, W - 50), Y(g[peak]) + 24, `${num(g[peak])} g`, 'start'); if (Math.abs(X(c1) - X(peak)) > 70) h += dot(c1) + text(X(c1) - 8, Y(g[c1]) + 22, `${num(g[c1])} g`, 'end'); }
+  box.setAttribute('height', H); box.setAttribute('viewBox', `0 0 ${W} ${H}`); box.innerHTML = h; force = { n, l, w: W - l - r };
+  const hard = []; for (let o = 0; o < cloud.length; o += FIELDS) if (cloud[o + 3] > 0) hard.push(cloud[o + 4]); hard.sort((x, y) => x - y);
+  const end = g[c1], way = end < g[peak] - 0.1 ? `falls to ${num(end)} g` : end > g[Math.min(n - 1, c0 + 4)] + 0.1 ? `grows to ${num(end)} g` : 'stays about the same';
+  $('forceinfo').textContent = `Typical rider: peak ${num(g[peak])} g, ${num(far(peak))} m before the lip. The force goes from ${num(g[Math.max(0, c0 - 4)])} g to ${num(g[Math.min(n - 1, c0 + 4)])} g where the curve starts, then ${way} at the end of the curve. Over the last ${num(s.S)} m, without the curve, it drops to ${num(g[n - 1])} g.${hard.length > 20 ? ` One rider in 20 gets more than ${num(quant(hard, 0.95))} g.` : ''}`;
+}
 // Finds the drop-in from which the typical rider lands p.aim percent down the landing. A longer in-run lands further.
 function findDrop(p) {
   const s = build({ ...p, drop: 0 }), goal = p.table + p.length * p.aim / 100, q = inputs(p, true);
@@ -447,7 +475,7 @@ function reachInfo(s) {
   return [[`The typical rider lands ${num(goal)} m past the knuckle, but impact is constant only up to ${num(s.bent.cap)} m. Aim shorter${ways.length ? `, or extend it that far with ${ways.join(', or ')}` : ''}.`]];
 }
 const solid = () => (step === 'jump' || step === 'ride') && look.solid;
-function paint() { if (step === 'map') drawMap(); else if (solid()) drawSolid(); else drawSide(); }
+function paint() { if (step === 'jump') drawForce(); if (step === 'map') drawMap(); else if (solid()) drawSolid(); else drawSide(); }
 
 // ---- Map ----
 const cv = $('map'), view = { x: 0, y: 0, k: 1 };
@@ -757,7 +785,7 @@ function drawSide() {
     for (const [m, y] of [[lip, s.lipY], [kx, s.kn], [ex, surface(Math.min(prof.n, Math.round(ex / DX)))]]) h += `<path d="M${X(m)} ${+Yy(y) + 14}V${by - 8}" stroke="#fff" stroke-dasharray="2 5" opacity=".7"/>`;
     h += `<rect y="${by - 12}" width="${W}" height="42" fill="#3a2a57"/>`;
     const tilt = deg(s.deck);
-    seg(lip - s.reach, lip, `Takeoff ${num(st.angle)}° up`, `${num(st.angle, 0)}°`);
+    seg(lip - s.reach, lip, `Takeoff ${num(st.angle)}° up, peak ${num(s.nominal[4])} g`, `${num(st.angle, 0)}°, ${num(s.nominal[4])} g`);
     seg(lip, kx, W > 900 && !zoom.all ? `${num(st.table)} m, deck ${Math.abs(tilt) < 0.25 ? 'level' : `${num(Math.abs(tilt))}° ${tilt > 0 ? 'up' : 'down'}`}` : `Lip to knuckle ${num(st.table)} m`, num(st.table) + ' m'); if (s.bent?.cap) { const c = kx + s.bent.cap, d = `${num(deg(s.from), 0)}–${num(deg(s.fall), 0)}°`; seg(kx, c, `Curve ${num(s.bent.cap)} m, ${d}`, num(s.bent.cap, 0) + ' m'); seg(c, ex, `Straight ${num(ex - c)} m at ${num(deg(s.fall))}°`, `${num(ex - c, 0)} m, ${num(deg(s.fall), 0)}°`); }
     else seg(kx, ex, `Landing ${num(st.length)} m at ${s.bent ? num(deg(s.from), 0) + '–' + num(deg(s.fall), 0) : num(deg(s.fall))}°`, `${num(st.length, 0)} m, ${s.bent ? num(deg(s.from), 0) + '–' : ''}${num(deg(s.fall), 0)}°`);
     if (step === 'jump') {
@@ -1038,6 +1066,8 @@ function setup() {
   }); $('own-pick').onclick = () => $('own-file').click(); $('own-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ownHill(f); };
   $('ground-pick').onclick = () => $('ground-file').click(); $('ground-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) useGround(f); };
   $('ground-off').onclick = () => { fine = null; layGround(); refresh(); drawMap(); store('readwrite', s => s.delete(HILL.place)); };
+  for (const n of ['pointermove', 'pointerdown']) $('force').addEventListener(n, e => { if (force) drawForce(clamp(Math.round((xy(e, $('force'))[0] - force.l) / force.w * (force.n - 1)), 0, force.n - 1)); });
+  $('force').addEventListener('pointerleave', () => drawForce());
   $('undo-m').onclick = $('undo-s').onclick = () => $('undo').click(); $('auto').onclick = () => $('steepest').click();
   $('undo').onclick = () => { if (undo.length) { st = JSON.parse(undo.pop()); fillAsm(); refresh(); } };
   $('again').onclick = () => { seed++; refresh(); };
