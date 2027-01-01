@@ -6,12 +6,12 @@ let HILL = null; // the open hill, from hills/ or from the visitor's own file
 // rise: knuckle height compared with the lip. fall: the hardest typical landing when looking for the least snow.
 const PRESETS = {
   Small: { height: 1.1, angle: 8, straight: 0.5, back: 0.5, step: 0.3, table: 4, rise: -0.3, round: 2, length: 10, aim: 40, fall: 0.6, runout: 6, kick: 5, width: 8, steep: 38 },
-  // Medium and Large follow the M and L jumps measured in Swiss snow parks (Wolfsperger and others 2023): angles and distances are medians.
+  // Medium, Large and XL follow the M, L and XL jumps measured in Swiss snow parks (Wolfsperger and others 2023): angles and distances are medians.
   // radius: of the takeoff curve, from the profiles of M2 and L4. The lip height follows from it and the hill's slope, so that the load stays the same on steeper hills.
   Medium: { height: 1.7, radius: 12.5, angle: 31, straight: 0.5, back: 1, step: 0.3, table: 7, rise: -0.5, round: 3, length: 12, aim: 20, fall: 0.6, runout: 10, kick: 5, width: 10, flat: true, steep: 34 },
   Large: { height: 2.4, radius: 19, angle: 30, straight: 0.5, back: 1, step: 0.5, table: 12, rise: -0.1, round: 3, length: 18, aim: 20, fall: 0.9, runout: 12, kick: 5, width: 12, flat: true, steep: 34.5 },
-  // How resorts usually build: takeoff where a flat begins, 16 m to the knuckle, its highest point (crest) just above the lip, landing at most 38 degrees.
-  Park: { height: 3, angle: 20, straight: 0.5, back: 1, step: 0.5, table: 16, crest: 0.1, round: 4, length: 20, aim: 40, fall: 1, runout: 12, kick: 5, width: 12, steep: 38, flat: true },
+  // XL: medians of the XL jumps. The radius is assumed, as no profile of them is published with its dimensions.
+  XL: { height: 3, radius: 22, angle: 33.3, straight: 0.5, back: 1, step: 0.5, table: 15.4, rise: -0.1, round: 3, length: 22, aim: 20, fall: 0.9, runout: 14, kick: 5, width: 12, flat: true, steep: 34.5 },
 };
 const BLANK = { lip: 90, drop: 0, height: 2.2, angle: 14, straight: 1, back: 1, step: 0.5, table: 9, knuckle: 3.9, round: 3, length: 18, runout: 10, kick: 5, width: 8, smooth: 1,
   snow: 0.5, limit: 1.5, load: 2.5, steep: 38, aim: 40, place: '', preset: 'Medium', landing: 'even', hand: false, efh: 0.5, mean: [0.05, 2, 0.004, 0.2, 0], sd: [0.015, 1, 0.0008, 0.08, 2], drift: [0, 0], spread: [0.5, 2], version: 4 };
@@ -292,10 +292,10 @@ function heightFor(p, R) {
   const m = lipAt(p) * DX, g = (base(p, m) - base(p, m - 2 * DX)) / (2 * DX), a = Math.atan(g), b = Math.max(a + 0.03, p.angle * Math.PI / 180);
   return +clamp(p.straight * (Math.tan(b) - g) + R * (Math.cos(a) - Math.cos(b) - g * (Math.sin(b) - Math.sin(a))), CTL.height[1], CTL.height[2]).toFixed(2);
 }
-function settle(p, rise, top, radius) {
+function settle(p, rise, radius) {
   if (radius) p = { ...p, height: heightFor(p, radius) };
   const m = lipAt(p) * DX, q = { ...p }, lift = r => { q.knuckle = +clamp(base(p, m) + p.height + r - base(p, m + p.table), 0.2, CTL.knuckle[2]).toFixed(2); };
-  if (top === undefined) lift(rise); else { let a = -3, b = 2; for (let i = 0; i < 9; i++) { lift((a + b) / 2); if (crest(build(q), q) < top) a = (a + b) / 2; else b = (a + b) / 2; } }
+  lift(rise);
   q.length = even(q) ? evenLanding(q).length : +clamp(Math.max(p.length, lengthFor(q, p.steep)), 4, CTL.length[2]).toFixed(1);
   const d = findDrop(q); q.drop = d.drop;
   return { q, d };
@@ -305,7 +305,7 @@ function settle(p, rise, top, radius) {
 function placeJump(least = false) {
   st.hand = false;
   const preset = PRESETS[st.preset];
-  const { fall = Math.max(shape ? shape.nominal[2] : 0, 0.6 * st.limit), rise = shape ? shape.kn - shape.lipY : 0, crest: high, flat, radius, ...dims } = preset || {}, soft = even(st) ? Math.max(fall, 1.2 * st.efh) : fall, all = [];
+  const { fall = Math.max(shape ? shape.nominal[2] : 0, 0.6 * st.limit), rise = shape ? shape.kn - shape.lipY : 0, flat, radius, ...dims } = preset || {}, soft = even(st) ? Math.max(fall, 1.2 * st.efh) : fall, all = [];
   for (let lip = 16; lip <= Math.max(16, prof.len - 20); lip += 1) {
     const p = { ...st, ...dims, lip }, k = lip + p.table;
     if (lip > 16 && lip > prof.len - room(p)) continue;
@@ -314,12 +314,12 @@ function placeJump(least = false) {
   }
   let best = null;
   if (least) {
-    const look = p => { const t = settle(p, rise, high, radius); if (Math.abs(t.d.miss) > 0.5 || t.q.lip > prof.len - room(t.q)) return; const s = build(t.q), f = sim.cloud(s.ride, s.ground, inputs(t.q, true), 1, 1)[2]; if (!(f >= 0 && f <= soft)) return; t.fill = s.fill; if (!best || t.fill < best.fill) best = t; };
+    const look = p => { const t = settle(p, rise, radius); if (Math.abs(t.d.miss) > 0.5 || t.q.lip > prof.len - room(t.q)) return; const s = build(t.q), f = sim.cloud(s.ride, s.ground, inputs(t.q, true), 1, 1)[2]; if (!(f >= 0 && f <= soft)) return; t.fill = s.fill; if (!best || t.fill < best.fill) best = t; };
     all.forEach(([, p], i) => { if (i % 4 === 0) look(p); });
     if (best) { const mid = best.q.lip; all.forEach(([, p]) => { if (p.lip !== mid && Math.abs(p.lip - mid) < 4) look(p); }); Object.assign(st, best.q); return true; }
   }
   all.sort((a, b) => b[0] - a[0]);
-  for (const [, p] of all) { const t = settle(p, rise, high, radius), m = Math.abs(t.d.miss) + Math.max(0, t.q.lip - prof.len + room(t.q)); if (!best || m < best.m) best = { ...t, m }; if (m <= 0.5) break; }
+  for (const [, p] of all) { const t = settle(p, rise, radius), m = Math.abs(t.d.miss) + Math.max(0, t.q.lip - prof.len + room(t.q)); if (!best || m < best.m) best = { ...t, m }; if (m <= 0.5) break; }
   Object.assign(st, best.q);
   return !least && best.m < 3;
 }
@@ -536,12 +536,27 @@ function holdAt(p) {
   if (near[1] < 26 && near[1] <= bar[0] + 8) return near[0];
   return bar[0] < 18 ? bar[1] > st.lip + st.table ? 'land' : 'jump' : 'pan';
 }
+const onMap = e => e.every(v => v >= 5 && v <= SIZE - 6);
+// Moves Finish further away if the jump and its run-out do not fit on the line.
+function longer(q) { const v = [0, 1].map(i => q.b[i] - q.a[i]), l = Math.hypot(...v), more = (q.lip + room(q)) / MPP - l; if (more > 0) q.b = q.b.map((m, i) => m + v[i] / l * more); }
+// Gives the jump another size where it is. The lip stays; the shape, the drop-in and, if needed, Finish change. Returns what to tell about it.
+function resize(name) {
+  const { fall, rise, flat, radius, ...dims } = PRESETS[name], lip = st.lip, b = st.b; Object.assign(st, dims, { preset: name, hand: false });
+  let t; for (let i = 0; i < 2; i++) { longer(st); if (!onMap(st.b)) st.b = b; readLine(); t = settle(st, rise, radius); Object.assign(st, t.q); }
+  if (st.length > dims.length) { st.aim = clamp(Math.round(dims.aim * dims.length / st.length), CTL.aim[1], CTL.aim[2]); Object.assign(t.d, findDrop(st)); st.drop = t.d.drop; } // a long landing does not call for a longer flight
+  refresh(); const on = shape.nominal[0] >= st.table && shape.nominal[0] <= st.table + st.length, miss = on ? 0 : t.d.miss, v = kmh(shape.nominal[3]), under = deg(shape.hillSlope);
+  if (Math.abs(shape.lip - lip) > 1) return `${name} does not fit below this spot, so it moved ${num(Math.abs(shape.lip - lip), 0)} m up the line.`;
+  if (miss < -1) return `Too slow for ${name} here even from Start: ${v ? `${v} km/h at the lip` : 'riders stop before the lip'}. Move Start higher up or the jump further down.`;
+  if (miss > 1) return `Too fast for ${name} here even with the shortest in-run, ${v} km/h at the lip. Move the jump up or choose a bigger one.`;
+  if (st.length < 8) return `The hill is ${under < 1 ? 'not falling' : `only ${num(under, 0)}°`} under the landing here, so the landing is just ${num(st.length, 0)} m long. Steeper ground below the knuckle gives more.`;
+  return `${name}: ${typical()}`;
+}
 // Moves part of the plan from how it was when taken hold of (g) by d height pixels. Jump: everything together. Landing: nearer or
 // further along the line, and sideways the line turns around the lip. Start, Finish: the jump stays as near its place as the line allows.
 // Slide: the jump along the line, by d[0] map pixels. The knuckle keeps its height compared with the lip. The drop-in follows to give the
 // right speed, unless it was placed by hand (st.hand). Returns false if it cannot go there.
 function shift(what, g, d) {
-  const s = g.s, len = g.len / MPP, u = [0, 1].map(i => (s.b[i] - s.a[i]) / len), p = [0, 1].map(i => s.a[i] + u[i] * s.lip / MPP), q = structuredClone(s), lo = 5, hi = SIZE - 6, inside = e => e.every(v => v >= lo && v <= hi);
+  const s = g.s, len = g.len / MPP, u = [0, 1].map(i => (s.b[i] - s.a[i]) / len), p = [0, 1].map(i => s.a[i] + u[i] * s.lip / MPP), q = structuredClone(s), lo = 5, hi = SIZE - 6;
   if (what === 'slide') q.lip = clamp(s.lip + d[0] * MPP, 10, Math.max(10, g.len - room(s)));
   else if (what === 'jump') { const by = d.map((v, i) => clamp(v, lo - Math.min(s.a[i], s.b[i]), hi - Math.max(s.a[i], s.b[i]))); q.a = s.a.map((v, i) => v + by[i]); q.b = s.b.map((v, i) => v + by[i]); }
   else if (what === 'land') {
@@ -551,10 +566,9 @@ function shift(what, g, d) {
     q[what] = s[what].map((v, i) => clamp(v + d[i], lo, hi)); const v = [0, 1].map(i => q.b[i] - q.a[i]), l = Math.hypot(...v); if (l * MPP < 60) return false;
     q.lip = clamp(((p[0] - q.a[0]) * v[0] + (p[1] - q.a[1]) * v[1]) / l * MPP, 10, Math.max(10, l * MPP - room(q)));
   }
-  const longer = () => { const v = [0, 1].map(i => q.b[i] - q.a[i]), l = Math.hypot(...v), more = (q.lip + room(q)) / MPP - l; if (more > 0) q.b = q.b.map((m, i) => m + v[i] / l * more); };
-  if (what === 'land') longer(); if (!inside(q.a) || !inside(q.b) || sample(blurred, ...q.a) <= sample(blurred, ...q.b)) return false;
-  const old = st, { crest: high, radius } = PRESETS[q.preset] || {}; st = q; readLine(); const t = settle(q, g.rise, high, radius); Object.assign(q, t.q); if (s.hand) q.drop = s.drop;
-  if (what !== 'b' && what !== 'slide') { longer(); if (!inside(q.b)) { st = old; readLine(); return false; } }
+  if (what === 'land') longer(q); if (!onMap(q.a) || !onMap(q.b) || sample(blurred, ...q.a) <= sample(blurred, ...q.b)) return false;
+  const old = st, { radius } = PRESETS[q.preset] || {}; st = q; readLine(); const t = settle(q, g.rise, radius); Object.assign(q, t.q); if (s.hand) q.drop = s.drop;
+  if (what !== 'b' && what !== 'slide') { longer(q); if (!onMap(q.b)) { st = old; readLine(); return false; } }
   return true;
 }
 const pts = new Map(); let hold = null, held = null, moved = 0, pinch = 0;
@@ -980,7 +994,7 @@ function setup() {
   $('c-run').innerHTML = ctl('inrun') + ctl('lip') + ctl('aim');
   $('c-limit').innerHTML = ctl('limit'); $('c-limits').innerHTML = ctl('limit', '-j') + ctl('load') + ctl('steep');
   $('presets').innerHTML = Object.keys(PRESETS).map(k => `<button class="btn">${k}</button>`).join('');
-  $('presets').onclick = e => { const k = e.target.textContent; if (!PRESETS[k] || e.target.tagName !== 'BUTTON') return; remember(); st.preset = k; const ok = placeJump(); refresh(); if (!ok) tip('This line does not give the right speed for this size. Try a longer line.'); };
+  $('presets').onclick = e => { const k = e.target.textContent; if (!PRESETS[k] || e.target.tagName !== 'BUTTON') return; remember(); tip(resize(k)); };
   let last = '';
   document.querySelectorAll('input[data-k]').forEach(i => {
     const k = i.dataset.k, shapeKey = !['smooth', 'snow', 'limit', 'load', 'steep', 'aim', 'lip', 'inrun', 'width', 'kick'].includes(k);
@@ -1047,6 +1061,7 @@ function upgrade(p) {
   if (s.place !== HILL.place) s = { ...s, a: START.a, b: START.b, lip: START.lip, drop: START.drop, place: HILL.place, fresh: true }; // a plan from another hill keeps its settings
   s = { landing: 'straight', hand: false, efh: BLANK.efh, smooth: START.smooth, steep: START.steep, aim: START.aim, kick: START.kick, drift: [...START.drift], spread: [...START.spread], ...s };
   if (!['straight', 'even'].includes(s.landing)) s.landing = 'straight';
+  if (!PRESETS[s.preset]) s.preset = '';
   return valid(s) ? s : null;
 }
 async function start(kept) {
