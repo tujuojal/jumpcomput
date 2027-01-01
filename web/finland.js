@@ -4,7 +4,7 @@
 {
 const $ = id => document.getElementById(id), SIDE = 2000, X0 = -548576, Y0 = 8388608; // corner of the survey's tile grid; a tile at level z is 2097152 / 2^z metres wide
 const SOURCE = 'https://powsurf-heatmap.powsurf-heatmap.workers.dev/nls'; // passes requests on to the National Land Survey and adds the key there
-const HOME = ''; // address of a copy of this page that may fetch maps, if there is one
+const HOME = 'https://tujuojal.github.io/jumpcomput/web/'; // the copy of this page that may fetch maps
 // Middle of the slopes: name, east, north. Positions from Wikidata and the survey's map, each checked on the map.
 const RESORTS = [
   ['Ellivuori, Sastamala', 289580, 6813920],
