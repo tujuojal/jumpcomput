@@ -63,8 +63,9 @@ function pictures([E, N], metres) {
 }
 async function heights([E, N], metres, size) {
   const q = new URLSearchParams({ service: 'WCS', version: '2.0.1', request: 'GetCoverage', CoverageID: 'korkeusmalli_2m', format: 'image/tiff' }); q.append('SUBSET', `E(${E},${E + SIDE})`); q.append('SUBSET', `N(${N - SIDE},${N})`);
+  // no-store: kept in IndexedDB instead, and the service worker of another app on the same address leaves it alone
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 45000); let blob;
-  try { const r = await fetch(`${SOURCE}/ortokuvat-ja-korkeusmallit/wcs/v2?${q}`, { signal: stop.signal }); if (!r.ok) throw Error(r.status); blob = await r.blob(); }
+  try { const r = await fetch(`${SOURCE}/ortokuvat-ja-korkeusmallit/wcs/v2?${q}`, { signal: stop.signal, cache: 'no-store' }); if (!r.ok) throw Error(r.status); blob = await r.blob(); }
   catch (e) { console.error(e); fail('The heights could not be fetched. Check the connection and try again.'); } finally { clearTimeout(timer); }
   const g = (await terrainKit.readTiff(blob, () => {})).grid; if (g?.w !== size || g.h !== size) fail('The survey sent something else than the heights of this square. Try again.');
   const h = Float32Array.from(g.data), none = v => !(v > -100) || v === 0; let missing = 0, low = 1 / 0; for (const v of h) if (none(v)) missing++; else if (v < low) low = v;
