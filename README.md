@@ -1,6 +1,6 @@
 # Jump planner
 
-Design a snowboard jump on real terrain and check the speed, the landing and the impact by simulating thousands of riders. It has Laajavuori, Himos, Levi, Pyhä, Ruka, Tahko, Vuokatti and Ylläs in Finland, and opens terrain files of other hills.
+Design a snowboard jump on real terrain and check the speed, the landing and the impact by simulating thousands of riders. It has Laajavuori, Himos, Levi, Pyhä, Ruka, Tahko, Vuokatti and Ylläs in Finland, and opens terrain files of other hills. Served from your own machine or site, it can also fetch any other place in Finland from a map.
 
 **Try it:** https://claude.ai/artifact/6LTaSuH2Vmxs6cxdLYhXbJ
 

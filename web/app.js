@@ -460,7 +460,7 @@ function fitLine() { const p = 45; fitTo(Math.min(st.a[0], st.b[0]) - p, Math.mi
 const look = { base: 'map', steep: false, good: false, solid: false }, images = new Map();
 try { const l = JSON.parse(localStorage.getItem('jumplook1')); if (['map', 'photo', 'relief'].includes(l?.base)) Object.assign(look, { base: l.base, steep: !!l.steep, good: !!l.good, solid: !!l.solid }); } catch {}
 function picture(name) {
-  if (!images.has(name)) { const im = new Image(); im.onload = () => { if (step === 'map' && relief) drawMap(); }; im.src = name; images.set(name, im); }
+  if (!images.has(name)) { const im = new Image(); im.onload = () => { if (step === 'map' && relief) drawMap(); }; if (/^https:/.test(name)) im.onerror = () => setTimeout(() => { images.delete(name); im.onload(); }, 5000); im.src = name; images.set(name, im); }
   const im = images.get(name); return im.complete && im.naturalWidth ? im : null;
 }
 function drawTiles(g, w, h, scale) { // scale: screen pixels per height pixel
@@ -468,10 +468,11 @@ function drawTiles(g, w, h, scale) { // scale: screen pixels per height pixel
     const l = Math.round((view.x + x * view.k) * devicePixelRatio) / devicePixelRatio, t = Math.round((view.y + y * view.k) * devicePixelRatio) / devicePixelRatio; // whole pixels, so no seams
     const r = Math.round((view.x + (x + size) * view.k) * devicePixelRatio) / devicePixelRatio, b = Math.round((view.y + (y + size) * view.k) * devicePixelRatio) / devicePixelRatio;
     if (r < 0 || b < 0 || l > w || t > h) return;
-    const im = picture(`${HILL.pictures}/${name}.webp`); if (im) g.drawImage(im, l, t, r - l, b - t);
+    const im = picture(name); if (im) g.drawImage(im, l, t, r - l, b - t);
   };
-  put(mapLook(), 0, 0, SIZE);
-  for (const v of HILL.tiles[mapLook()]) if (scale > v.over) for (let i = 0; i < v.n; i++) for (let j = 0; j < v.n; j++) put(`${v.name}-${i}-${j}`, v.at + i * v.size, v.at + j * v.size, v.size);
+  const file = name => `${HILL.pictures}/${name}.webp`; if (HILL.pictures) put(file(mapLook()), 0, 0, SIZE);
+  const sets = HILL.tiles[mapLook()].filter(v => scale > v.over); // of fetched pictures only the overview and the level in use
+  for (const v of sets) { if (v.url && v !== sets[0] && v !== sets.at(-1)) continue; const [x, y] = [v.at].flat().length > 1 ? v.at : [v.at, v.at], [n, m] = [v.n].flat().length > 1 ? v.n : [v.n, v.n]; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) put(v.url ? v.url(i, j) : file(`${v.name}-${i}-${j}`), x + i * v.size, y + j * v.size, v.size); }
 }
 function setLook(change) {
   Object.assign(look, change); try { localStorage.setItem('jumplook1', JSON.stringify(look)); } catch {}
@@ -762,10 +763,10 @@ function saveDesign() {
 }
 // Opens a saved or pasted design, on its own hill.
 async function openDesign(plan, name, hill) {
-  const place = plan?.place, known = place === 'own' ? mine && (!hill || mine.name === hill) : HILLS.some(h => h.place === place);
+  const place = plan?.place, known = place === 'own' ? mine && (!hill || mine.name === hill) : HILLS.some(h => h.place === place) || finland.is(place);
   if (!known) { said(place === 'own' ? `Open the terrain file${hill ? ` for ${hill}` : ''} first, under Choose the hill.` : 'This is not a plan from this page.'); return false; }
   if (place === HILL.place) { const next = upgrade({ st: structuredClone(plan) }); if (!next) { said('This plan is incomplete.'); return false; } remember(); delete next.fresh; st = next; drawing = 0; fillAsm(); refresh(); if (cv.clientWidth) { fitLine(); drawMap(); } else refit = true; }
-  else await changeHill(place, { st: structuredClone(plan) });
+  else if (!await changeHill(place, { st: structuredClone(plan) }, hill)) { said('The ground of this design could not be opened. It needs a connection, and a copy of this page that may fetch maps.'); return false; }
   $('design-name').value = name ?? ''; said(`${name ?? 'Plan'} opened.`); return true;
 }
 // ---- Imported ground. It stays in this browser: in memory, and in IndexedDB for the next visit. ----
@@ -780,16 +781,17 @@ function store(mode, f) {
 }
 function showHill(error = '') {
   const own = HILL.own; document.title = `${HILL.name}: jump planner`; $('where').textContent = HILL.name; $('hill-msg').textContent = error; $('b-map').hidden = $('b-photo').hidden = $('ground').hidden = !!own;
-  $('hill').innerHTML = HILLS.map(h => `<option value="${h.place}">${h.name}</option>`).join('') + (mine ? '<option value="own"></option>' : ''); if (mine) $('hill').lastChild.textContent = mine.name; $('hill').value = HILL.place;
+  $('hill').innerHTML = HILLS.map(h => `<option value="${h.place}">${h.name}</option>`).join('') + (mine ? '<option value="own"></option>' : ''); if (mine) $('hill').lastChild.textContent = mine.name; for (const p of finland.listed()) $('hill').add(new Option(p.name, p.place)); if (HILL.live && $('hill').querySelector(`[value="${HILL.place}"]`) === null) $('hill').add(new Option(HILL.name, HILL.place)); $('hill').value = HILL.place;
   $('b-relief').setAttribute('aria-pressed', mapLook() === 'relief'); cv.setAttribute('aria-label', `Map of ${HILL.name} with the chosen line`);
   const f = own && fine.info; $('hill-info').innerHTML = f ? li([`${f.kind}, ${num(f.area / 1e4, 1)} ha at ${num(f.step, 1)} m spacing`, ...(prof.fine > 0.995 ? [] : [[`Only ${pc2(prof.fine)} of the line is inside the file. The rest of the ground is a guess.`]]), ...(HILL.cut ? ['The file is larger than 2 km, so only the 2 km in the middle is used.'] : []), ...(f.warn ? [[f.warn]] : []), ...(HILL.lost ? [['Too large to keep in this browser. Open it again next time.']] : [])]) : '';
 }
 let mine = null, turn = 0; // the visitor's own hill, if any; and the latest request to open one
 const script = src => new Promise((ok, no) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = () => no(Error('Could not load ' + src)); document.head.append(e); });
 // Opens a hill with a plan for it: the given one, else the one kept in this browser, else the hill's example.
-async function openHill(place, plan = keptPlan(place)) {
+async function openHill(place, plan = keptPlan(place), name) {
   const now = ++turn; let next, ground, had;
-  if (place === 'own') { next = { ...mine, own: true, place: 'own' }; ground = mine.survey; had = mine.fine; }
+  if (finland.is(place)) { const got = await finland.load(place, name ?? finland.listed().find(p => p.place === place)?.name, store, SIZE, MPP); next = got.hill; ground = got.survey; had = (await store('readonly', s => s.get(place)))?.value ?? null; if (now === turn) finland.remember(place, next.name); }
+  else if (place === 'own') { next = { ...mine, own: true, place: 'own' }; ground = mine.survey; had = mine.fine; }
   else {
     if (!(LOADED[place])) { await script(`hills/${place}.js`); LOADED[place] = window.HILL; }
     next = LOADED[place];
@@ -800,7 +802,7 @@ async function openHill(place, plan = keptPlan(place)) {
   layGround();
   START = { ...BLANK, a: [450, 500], b: [550, 500], place, ...structuredClone(HILL.plan ?? {}) };
   const ready = upgrade(plan); st = ready ?? structuredClone(START);
-  if (!ready && !HILL.plan) { if (!findLine((x, y) => patch(x, y, 'blend') > 127)) tip('No good line was found by itself. Draw one.'); START = structuredClone(st); }
+  if (!ready && !HILL.plan) { if (!findLine((x, y) => !HILL.own || patch(x, y, 'blend') > 127)) tip('No good line was found by itself. Draw one.'); START = structuredClone(st); }
   readLine(); if (ready?.fresh) { delete st.fresh; placeJump(); } fillAsm(); compute();
 }
 // Looks for a line where a medium jump works: straight down, 10 to 20 degrees on average, inside the allowed area.
@@ -821,10 +823,11 @@ function findLine(allowed) {
   if (first) st = first; return false;
 }
 const LOADED = {};
-async function changeHill(place, plan) {
+async function changeHill(place, plan, name) {
+  let ok = true;
   $('hill').disabled = true;
-  try { await openHill(place, plan); setLook({}); refresh(); if (cv.clientWidth) { fitLine(); drawMap(); } else refit = true; showHill(); } catch (e) { console.error(e); $('hill').value = HILL.place; $('hill-msg').textContent = 'This hill could not be opened. Try again.'; }
-  $('hill').disabled = false;
+  try { await openHill(place, plan, name); setLook({}); refresh(); if (cv.clientWidth) { fitLine(); drawMap(); } else refit = true; showHill(); } catch (e) { console.error(e); $('hill').value = HILL.place; $('hill-msg').textContent = e.plain ? e.message : 'This hill could not be opened. Try again.'; ok = false; }
+  $('hill').disabled = false; return ok;
 }
 async function ownHill(file) {
   $('own-pick').disabled = true;
@@ -939,7 +942,10 @@ function setup() {
     let p = null; try { p = JSON.parse(box.value); } catch {}
     if (await openDesign(p?.st ?? p)) { box.value = ''; box.hidden = true; $('paste').textContent = 'Paste a plan'; }
   };
-  $('hill').onchange = e => changeHill(e.target.value); $('own-pick').onclick = () => $('own-file').click(); $('own-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ownHill(f); };
+  $('hill').onchange = e => changeHill(e.target.value); finland.setup(async (place, name) => {
+    const fresh = !keptPlan(place); if (!await changeHill(place, undefined, name)) return $('hill-msg').textContent;
+    if (fresh) { $('whole').click(); $('hill-msg').textContent = 'The line was placed by steepness alone. It may cross roads, trees or lifts. Draw your own on the slope.'; } return '';
+  }); $('own-pick').onclick = () => $('own-file').click(); $('own-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ownHill(f); };
   $('ground-pick').onclick = () => $('ground-file').click(); $('ground-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) useGround(f); };
   $('ground-off').onclick = () => { fine = null; layGround(); refresh(); drawMap(); store('readwrite', s => s.delete(HILL.place)); };
   $('undo').onclick = () => { if (undo.length) { st = JSON.parse(undo.pop()); fillAsm(); refresh(); } };
@@ -971,9 +977,9 @@ async function start(kept) {
   if (!kept?.st) kept = keptPlan('');
   try {
     let own; [sim, own] = await Promise.all([loadSim(), Promise.race([store('readonly', s => s.get('own')), new Promise(r => setTimeout(r, 1500))])]); mine = own?.value ?? null;
-    const was = kept?.st?.place, place = was === 'own' && mine || HILLS.some(h => h.place === was) ? was : HOME;
-    await openHill(place, was === 'own' && !mine ? keptPlan(HOME) : kept);
-    const at = location.hash.slice(1); const page = at === 'about' || at === 'park'; go(page ? kept?.step : at || kept?.step || 'map', false); fitLine(); show(); showHill(); if (page) go(at, false);
+    const was = kept?.st?.place, place = was === 'own' && mine || HILLS.some(h => h.place === was) || finland.is(was) ? was : HOME;
+    try { await openHill(place, was === 'own' && !mine ? keptPlan(HOME) : kept); } catch (e) { if (!finland.is(place)) throw e; await openHill(HOME, keptPlan(HOME)); $('hill-msg').dataset.late = e.message; }
+    const at = location.hash.slice(1); const page = at === 'about' || at === 'park'; go(page ? kept?.step : at || kept?.step || 'map', false); fitLine(); show(); showHill($('hill-msg').dataset.late); if (page) go(at, false);
     const ro = new ResizeObserver(() => { if ($('about').hidden && $('park').hidden) paint(); }); ro.observe($('stage'));
   } catch (e) { console.error(e); $('ttl').textContent = 'The planner could not start'; $('sub').textContent = 'This browser could not run the simulator or read the map. Try a recent version of Chrome, Safari or Firefox.'; }
 }
